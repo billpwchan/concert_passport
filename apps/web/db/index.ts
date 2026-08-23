@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { ambiguousArtistNames } from '../lib/domain/ambiguous-artist-names.ts';
 
 let database: DatabaseSync | undefined;
 
@@ -111,6 +112,124 @@ export function getDb(): DatabaseSync {
     );
     CREATE INDEX IF NOT EXISTS idx_artist_media_checked
       ON artist_media(last_checked_at DESC);
+
+    CREATE TABLE IF NOT EXISTS media_asset_quarantine (
+      image_url TEXT PRIMARY KEY NOT NULL,
+      reason TEXT NOT NULL,
+      artists_json TEXT NOT NULL DEFAULT '[]',
+      first_seen_at INTEGER NOT NULL,
+      last_seen_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS artist_catalog (
+      id TEXT PRIMARY KEY NOT NULL,
+      canonical_name TEXT NOT NULL,
+      normalized_name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      artist_type TEXT NOT NULL DEFAULT 'unknown',
+      country_code TEXT,
+      life_span_begin TEXT,
+      life_span_end TEXT,
+      active INTEGER NOT NULL DEFAULT 1,
+      status TEXT NOT NULL DEFAULT 'observed',
+      confidence_score INTEGER NOT NULL DEFAULT 0,
+      priority_score INTEGER NOT NULL DEFAULT 40,
+      aliases_json TEXT NOT NULL DEFAULT '[]',
+      tags_json TEXT NOT NULL DEFAULT '[]',
+      source_count INTEGER NOT NULL DEFAULT 1,
+      first_seen_at INTEGER NOT NULL,
+      last_verified_at INTEGER,
+      next_identity_check_at INTEGER,
+      next_event_check_at INTEGER,
+      last_event_check_at INTEGER,
+      last_event_seen_at INTEGER,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_artist_catalog_event_queue
+      ON artist_catalog(active, next_event_check_at, priority_score DESC);
+    CREATE INDEX IF NOT EXISTS idx_artist_catalog_status
+      ON artist_catalog(status, confidence_score DESC);
+
+    CREATE TABLE IF NOT EXISTS artist_aliases (
+      alias_normalized TEXT PRIMARY KEY NOT NULL COLLATE NOCASE,
+      alias TEXT NOT NULL,
+      artist_id TEXT NOT NULL,
+      locale TEXT,
+      source_id TEXT NOT NULL,
+      confidence_score INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      FOREIGN KEY (artist_id) REFERENCES artist_catalog(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_artist_aliases_artist ON artist_aliases(artist_id);
+
+    CREATE TABLE IF NOT EXISTS artist_sources (
+      artist_id TEXT NOT NULL,
+      source_id TEXT NOT NULL,
+      external_id TEXT NOT NULL DEFAULT '',
+      confidence_score INTEGER NOT NULL,
+      first_seen_at INTEGER NOT NULL,
+      last_seen_at INTEGER NOT NULL,
+      PRIMARY KEY (artist_id, source_id),
+      FOREIGN KEY (artist_id) REFERENCES artist_catalog(id) ON DELETE CASCADE
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_artist_sources_external
+      ON artist_sources(source_id, external_id) WHERE external_id <> '';
+
+    CREATE TABLE IF NOT EXISTS artist_catalog_sync_state (
+      source_id TEXT PRIMARY KEY NOT NULL,
+      cursor_offset INTEGER NOT NULL DEFAULT 0,
+      total_count INTEGER,
+      status TEXT NOT NULL DEFAULT 'idle',
+      items_seen INTEGER NOT NULL DEFAULT 0,
+      items_accepted INTEGER NOT NULL DEFAULT 0,
+      last_error TEXT,
+      started_at INTEGER,
+      finished_at INTEGER,
+      updated_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS artist_identity_candidates (
+      provider TEXT NOT NULL,
+      provider_artist_id TEXT NOT NULL,
+      artist_name TEXT NOT NULL,
+      artist_type TEXT NOT NULL DEFAULT 'unknown',
+      event_title TEXT NOT NULL,
+      market_code TEXT,
+      priority_score INTEGER NOT NULL DEFAULT 40,
+      status TEXT NOT NULL DEFAULT 'pending',
+      attempts INTEGER NOT NULL DEFAULT 0,
+      next_check_at INTEGER NOT NULL DEFAULT 0,
+      last_error TEXT,
+      first_seen_at INTEGER NOT NULL,
+      last_seen_at INTEGER NOT NULL,
+      last_checked_at INTEGER,
+      PRIMARY KEY (provider, provider_artist_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_artist_identity_candidates_queue
+      ON artist_identity_candidates(status, next_check_at, priority_score DESC);
+
+    CREATE TABLE IF NOT EXISTS artist_provider_identities (
+      provider TEXT NOT NULL,
+      provider_artist_id TEXT NOT NULL,
+      artist_id TEXT NOT NULL,
+      artist_type TEXT NOT NULL DEFAULT 'unknown',
+      confidence_score INTEGER NOT NULL,
+      first_seen_at INTEGER NOT NULL,
+      last_seen_at INTEGER NOT NULL,
+      PRIMARY KEY (provider, provider_artist_id),
+      FOREIGN KEY (artist_id) REFERENCES artist_catalog(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_artist_provider_identities_artist
+      ON artist_provider_identities(artist_id, provider);
+
+    CREATE TABLE IF NOT EXISTS market_discovery_state (
+      market_code TEXT PRIMARY KEY NOT NULL,
+      last_swept_at INTEGER,
+      next_sweep_at INTEGER,
+      events_seen INTEGER NOT NULL DEFAULT 0,
+      last_error TEXT,
+      updated_at INTEGER NOT NULL
+    );
 
     CREATE TABLE IF NOT EXISTS event_source_links (
       event_id TEXT NOT NULL,
@@ -281,10 +400,20 @@ export function getDb(): DatabaseSync {
     }
   }
   database.exec(`
+    DELETE FROM artist_media WHERE is_fallback = 1;
     UPDATE canonical_events
     SET official_url = '/events/' || id
     WHERE provider = 'predicthq'
       AND official_url LIKE 'https://www.predicthq.com/events/%';
+    INSERT OR IGNORE INTO market_discovery_state (market_code, updated_at) VALUES
+      ('SG', 0), ('HK', 0), ('JP', 0), ('TW', 0), ('TH', 0), ('KR', 0),
+      ('MY', 0), ('PH', 0), ('ID', 0), ('VN', 0), ('AU', 0);
   `);
+  const ambiguousMediaNames = [...ambiguousArtistNames];
+  database.prepare(`
+    DELETE FROM artist_media
+    WHERE provider = 'ticketmaster-discovery'
+      AND normalized_name IN (${ambiguousMediaNames.map(() => '?').join(', ')})
+  `).run(...ambiguousMediaNames);
   return database;
 }

@@ -5,11 +5,12 @@
 Concert Passport is a modular monorepo with one shared domain language and two client experiences.
 
 ```text
-official/licensed providers ──► source adapters ──► canonical event catalog
-official verified links      ──► source registry ──► outbound-link policy
-refresh worker               ──► ingestion audit ──► followed artists/markets
-                                                   │
-                                                   ▼
+MusicBrainz + Wikidata       ──► artist identity graph ──► adaptive refresh queue
+official/licensed providers ──► source adapters      ──► canonical event catalog
+official verified links     ──► automatic resolver   ──► outbound-link policy
+market sweep worker         ──► ingestion audit      ──► measured market coverage
+                                                      │
+                                                      ▼
 iOS app ◄────────── API routes / accounts / SQLite state ─────► Web app
    │                                                           │
 Swift lifecycle core                                   responsive product UI
@@ -38,9 +39,9 @@ The adapter interface returns normalized `DiscoveredEvent` values and independen
 
 Discovery upserts provider records into `canonical_events`. Exact Ticketmaster event links are distinguished from PredictHQ data-only records; the latter open an internal event page with an explicit pending-link state. Saved plans reference the canonical record so refreshes can update an existing item instead of creating a second hardcoded copy.
 
-The refresh worker periodically processes a bounded set of followed artist/market pairs and writes `ingestion_runs` for observability. This is a catalog freshness mechanism, not a ticket-page scraper or queue bot.
+The launch artist list is a bootstrap only. MusicBrainz and Wikidata continuously expand a persisted artist graph with external IDs and multilingual aliases. The refresh worker selects a bounded adaptive queue using follows, recent events, confidence, priority and next-due time. It also rotates through all eleven APAC markets so an artist missing from the identity graph can still enter from an event provider's explicit K-pop classification. See [SELF_EVOLVING_KPOP_CATALOG.md](SELF_EVOLVING_KPOP_CATALOG.md).
 
-It also rotates through the maintained core K-pop artist catalog, writes per-connector run outcomes, retains every provider relationship in `event_source_links`, and creates an `event_versions` snapshot when a material normalized field changes. The complete source contract and staged expansion policy live in [SOURCE_INTEGRATION_SYSTEM.md](SOURCE_INTEGRATION_SYSTEM.md).
+Each run writes per-connector outcomes, retains every provider relationship in `event_source_links`, and creates an `event_versions` snapshot when a material normalized field changes. Missing ticket pages enter the private metasearch and deterministic inspection pipeline. Accepted links require official-host and event-level evidence; conflicts are quarantined and retried automatically. This is neither a seller-page scraper nor a queue bot. The complete source contract lives in [SOURCE_INTEGRATION_SYSTEM.md](SOURCE_INTEGRATION_SYSTEM.md).
 
 The source registry is a policy artifact, not permission to scrape. It records market, tier, capability, official host, and partnership status. Event-level authorization still takes precedence: a known platform can host both official and unrelated content.
 
@@ -69,7 +70,7 @@ The implementation does not store payment cards, seller credentials, barcodes, g
 
 ## Next architectural increments
 
-1. Versioned database migrations and a reviewer console.
+1. Versioned database migrations and automatic data-quality/connector dashboards.
 2. Immutable source evidence and material-change versions.
 3. APNs scheduling, delivery audit, acknowledgement, and calendar redundancy.
 4. Mobile authentication and durable offline plan state.

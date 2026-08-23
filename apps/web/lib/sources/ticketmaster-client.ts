@@ -53,15 +53,14 @@ export function selectTicketmasterImage(
   return (images ?? [])
     .filter((image) => (
       isAllowedTicketmasterImageUrl(image.url)
+      && image.fallback !== true
       && Number(image.width ?? 0) >= 640
       && Number(image.height ?? 0) >= 360
     ))
     .sort((left, right) => {
-      const leftScore = (left.fallback ? 0 : 10_000_000)
-        + (left.ratio === '16_9' ? 5_000_000 : 0)
+      const leftScore = (left.ratio === '16_9' ? 5_000_000 : 0)
         + Number(left.width ?? 0) * Number(left.height ?? 0);
-      const rightScore = (right.fallback ? 0 : 10_000_000)
-        + (right.ratio === '16_9' ? 5_000_000 : 0)
+      const rightScore = (right.ratio === '16_9' ? 5_000_000 : 0)
         + Number(right.width ?? 0) * Number(right.height ?? 0);
       return rightScore - leftScore;
     })

@@ -51,11 +51,11 @@ export function PassportLedger({
   return (
     <div className="page-body passport-page">
       <section className="passport-record">
-        <div className="passport-document-head">
+        <div className="passport-archive-head">
           <BrandMark className="passport-record-mark" />
-          <div><span>{t('passport.document')}</span><strong>CP · {String(entries.length).padStart(6, '0')}</strong></div>
-          <div><span>{t('passport.issuedTo')}</span><strong>{displayName ?? t('passport.privateOwner')}</strong></div>
-          <div><span>{t('passport.recordType')}</span><strong>{t('passport.privateRecord')}</strong></div>
+          <div className="passport-archive-title"><span>{t('passport.archiveLabel')}</span><strong>Concert Passport</strong></div>
+          <div className="passport-archive-owner"><span>{t('passport.archiveOwner')}</span><strong>{displayName ?? t('passport.privateOwner')}</strong></div>
+          <div className="passport-archive-count"><strong>{String(entries.length).padStart(2, '0')}</strong><span>{t('common.shows')}</span></div>
         </div>
 
         <dl className="passport-stats">

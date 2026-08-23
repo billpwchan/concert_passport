@@ -1,5 +1,12 @@
-import { getArtistMedia, touchArtistMedia, upsertArtistMedia, type ArtistMediaRecord } from '@/db/media';
+import {
+  deleteArtistMedia,
+  getArtistMedia,
+  touchArtistMedia,
+  upsertArtistMedia,
+  type ArtistMediaRecord,
+} from '@/db/media';
 import { canonicalCoreArtistName, coreArtists } from '@/lib/domain/core-artists';
+import { isAmbiguousArtistName } from '@/lib/domain/ambiguous-artist-names';
 import {
   selectTicketmasterImage,
   ticketmasterConfigured,
@@ -40,6 +47,10 @@ export async function syncArtistMediaFromTicketmaster(
   const canonicalName = canonicalCoreArtistName(requestedName) ?? requestedName.trim();
   if (!canonicalName || !ticketmasterConfigured()) return getArtistMedia(canonicalName);
   const existing = getArtistMedia(canonicalName);
+  if (isAmbiguousArtistName(canonicalName)) {
+    if (existing?.provider === 'ticketmaster-discovery') deleteArtistMedia(canonicalName);
+    return undefined;
+  }
   if (!force && existing?.provider === 'ticketmaster-discovery'
     && Date.now() - existing.lastCheckedAt < REFRESH_AFTER_MS) return existing;
 
@@ -57,7 +68,10 @@ export async function syncArtistMediaFromTicketmaster(
   ));
   const image = selectTicketmasterImage(attraction?.images);
   if (!attraction || !image) {
-    if (existing?.provider === 'ticketmaster-discovery') touchArtistMedia(canonicalName);
+    if (existing?.provider === 'ticketmaster-discovery') {
+      if (existing.isFallback) deleteArtistMedia(canonicalName);
+      else touchArtistMedia(canonicalName);
+    }
     return undefined;
   }
   return upsertArtistMedia({

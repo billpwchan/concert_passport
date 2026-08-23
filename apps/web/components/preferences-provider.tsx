@@ -8,15 +8,17 @@ import {
   type Locale,
   type MessageKey,
   type MessageValues,
+  type ResolvedTheme,
   type ThemePreference,
 } from '@/lib/i18n';
 
 type PreferencesContextValue = {
   locale: Locale;
-  theme: ThemePreference;
+  theme: ResolvedTheme;
+  appearance: ThemePreference;
   dateLocale: string;
   setLocale: (locale: Locale) => void;
-  setTheme: (theme: ThemePreference) => void;
+  setAppearance: (appearance: ThemePreference) => void;
   t: (key: MessageKey, values?: MessageValues) => string;
 };
 
@@ -25,14 +27,17 @@ const PreferencesContext = createContext<PreferencesContextValue | null>(null);
 export function PreferencesProvider({
   children,
   initialLocale,
-  initialTheme,
+  initialAppearance,
+  initialResolvedTheme,
 }: {
   children: React.ReactNode;
   initialLocale: Locale;
-  initialTheme: ThemePreference;
+  initialAppearance: ThemePreference;
+  initialResolvedTheme: ResolvedTheme;
 }) {
   const [locale, updateLocale] = useState<Locale>(initialLocale);
-  const [theme, updateTheme] = useState<ThemePreference>(initialTheme);
+  const [appearance, updateAppearance] = useState<ThemePreference>(initialAppearance);
+  const [theme, updateTheme] = useState<ResolvedTheme>(initialResolvedTheme);
   const themeTimer = useRef<number | undefined>(undefined);
 
   useEffect(() => {
@@ -42,54 +47,77 @@ export function PreferencesProvider({
     document.cookie = `cp_locale=${locale}; path=/; max-age=31536000; samesite=lax`;
   }, [locale]);
 
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    document.documentElement.style.colorScheme = theme;
-    window.localStorage.setItem('cp_theme', theme);
-    document.cookie = `cp_theme=${theme}; path=/; max-age=31536000; samesite=lax`;
-  }, [theme]);
-
-  const setTheme = useCallback((nextTheme: ThemePreference) => {
+  const withThemeTransition = useCallback((commit: () => void) => {
     window.clearTimeout(themeTimer.current);
     const root = document.documentElement;
-    const commitTheme = () => {
-      root.dataset.theme = nextTheme;
-      root.style.colorScheme = nextTheme;
-      flushSync(() => updateTheme(nextTheme));
-    };
     const viewTransitionDocument = document as Document & {
       startViewTransition?: (callback: () => void) => { finished: Promise<void> };
     };
 
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      commitTheme();
+      commit();
       return;
     }
 
     if (viewTransitionDocument.startViewTransition) {
       root.classList.add('theme-transitioning');
-      const transition = viewTransitionDocument.startViewTransition(commitTheme);
+      const transition = viewTransitionDocument.startViewTransition(commit);
       void transition.finished.finally(() => root.classList.remove('theme-transitioning'));
       return;
     }
 
     root.classList.add('theme-transitioning-fallback');
-    commitTheme();
+    commit();
     themeTimer.current = window.setTimeout(() => {
       root.classList.remove('theme-transitioning-fallback');
     }, 320);
   }, []);
 
+  const setAppearance = useCallback((nextAppearance: ThemePreference) => {
+    const resolved = nextAppearance === 'system'
+      ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+      : nextAppearance;
+    withThemeTransition(() => {
+      const root = document.documentElement;
+      root.dataset.appearance = nextAppearance;
+      root.dataset.theme = resolved;
+      root.style.colorScheme = resolved;
+      flushSync(() => {
+        updateAppearance(nextAppearance);
+        updateTheme(resolved);
+      });
+    });
+    window.localStorage.setItem('cp_appearance', nextAppearance);
+    document.cookie = `cp_appearance=${nextAppearance}; path=/; max-age=31536000; samesite=lax`;
+    document.cookie = `cp_theme=${resolved}; path=/; max-age=31536000; samesite=lax`;
+  }, [withThemeTransition]);
+
+  useEffect(() => {
+    if (appearance !== 'system') return;
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const synchronize = () => {
+      const resolved: ResolvedTheme = media.matches ? 'dark' : 'light';
+      document.documentElement.dataset.theme = resolved;
+      document.documentElement.style.colorScheme = resolved;
+      document.cookie = `cp_theme=${resolved}; path=/; max-age=31536000; samesite=lax`;
+      updateTheme(resolved);
+    };
+    synchronize();
+    media.addEventListener('change', synchronize);
+    return () => media.removeEventListener('change', synchronize);
+  }, [appearance]);
+
   const value = useMemo<PreferencesContextValue>(
     () => ({
       locale,
       theme,
+      appearance,
       dateLocale: intlLocale(locale),
       setLocale: updateLocale,
-      setTheme,
+      setAppearance,
       t: (key, values) => translate(locale, key, values),
     }),
-    [locale, setTheme, theme],
+    [appearance, locale, setAppearance, theme],
   );
 
   return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>;

@@ -113,19 +113,19 @@ Direction
 - A lawful source/operation plan can cover the first two markets.
 - No critical lifecycle concept repeatedly confuses the cohort.
 
-## 5. Phase 2 — Concierge pilot and design system
+## 5. Phase 2 — Autonomous shadow pilot and design system
 
 **Indicative effort:** 3–5 weeks, overlapping late Phase 1
-**Outcome:** Operate the promise manually before automating it.
+**Outcome:** Measure the automatic system against real event changes before making broad coverage claims.
 
-### Concierge product
+### Shadow product
 
 - [ ] Enroll 30 pilot users.
 - [ ] Let users select priority artists, cities, and one active journey.
-- [ ] Maintain at least 200 critical milestones through an internal source ledger.
-- [ ] Send controlled, auditable reminders through agreed channels.
+- [ ] Maintain at least 200 critical milestones through the automatic source graph and event-version ledger.
+- [ ] Send controlled, auditable reminders through agreed channels after automatic acceptance gates pass.
 - [ ] Record acknowledgement, completion, correction, and outcome.
-- [ ] Produce a manual Passport recap for attended events.
+- [ ] Generate a Passport recap from saved attendance and canonical event history.
 - [ ] Interview users immediately after a real registration/on-sale event.
 
 ### Design

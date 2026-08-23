@@ -188,3 +188,37 @@ test('interprets timezone-less official page times in the venue timezone', async
   const row = getDb().prepare('SELECT starts_at AS startsAt FROM canonical_events WHERE id = ?').get(stored.id) as { startsAt: string };
   assert.equal(row.startsAt, '2026-10-27T11:30:00.000Z');
 });
+
+test('keeps quarantined links out of the queue until exponential retry is due', async () => {
+  const linkRepository = await import('../db/link-resolution.ts');
+  const { upsertDiscoveredEvents } = await import('../db/events.ts');
+  const { getDb } = await import('../db/index.ts');
+  const startsAt = new Date(Date.now() + 30 * 86_400_000).toISOString();
+  upsertDiscoveredEvents([{
+    provider: 'predicthq', providerEventId: 'retry-backoff', name: 'IVE RETRY TEST',
+    artist: 'IVE', startsAt, timezone: 'Asia/Singapore', venue: 'Test Hall',
+    city: 'Singapore', countryCode: 'SG', officialUrl: '/events/retry-backoff', confidence: 'reported',
+  }]);
+  const stored = linkRepository.getEventsForLinkResolution(100)
+    .find((item) => item.id === 'predicthq:retry-backoff')!;
+  const quarantined = scoreCandidate(stored, {
+    url: 'https://ticketmaster.sg/activity/detail/26_retry', sourceId: 'ticketmaster-sg',
+    role: 'ticket', authority: 'seller', discoveredBy: 'searxng',
+    data: { artist: 'IVE', name: 'Different event', startsAt: new Date(Date.now() + 80 * 86_400_000).toISOString(), countryCode: 'SG' },
+  }, {
+    requestedUrl: 'https://ticketmaster.sg/activity/detail/26_retry',
+    canonicalUrl: 'https://ticketmaster.sg/activity/detail/26_retry', fetched: true,
+    data: { artist: 'IVE', name: 'Different event', startsAt: new Date(Date.now() + 80 * 86_400_000).toISOString(), countryCode: 'SG' },
+  });
+  assert.equal(quarantined.state, 'quarantined');
+  linkRepository.recordLinkEvidence(stored.id, quarantined);
+  assert.ok(!linkRepository.getEventsForLinkResolution(100, new Date(Date.now() + 60 * 60_000)).some((item) => item.id === stored.id));
+  assert.ok(linkRepository.getEventsForLinkResolution(100, new Date(Date.now() + 7 * 60 * 60_000)).some((item) => item.id === stored.id));
+  linkRepository.recordLinkEvidence(stored.id, quarantined);
+  const retry = getDb().prepare(`
+    SELECT retry_count AS retryCount, next_check_at - last_checked_at AS delay
+    FROM event_link_evidence WHERE event_id = ?
+  `).get(stored.id) as { retryCount: number; delay: number };
+  assert.equal(retry.retryCount, 2);
+  assert.equal(retry.delay, 12 * 60 * 60_000);
+});

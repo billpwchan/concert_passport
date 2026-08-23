@@ -16,6 +16,12 @@ type TicketmasterEvent = {
     timezone?: string;
   };
   images?: TicketmasterImage[];
+  classifications?: Array<{
+    genre?: { name?: string };
+    subGenre?: { name?: string };
+    type?: { name?: string };
+    subType?: { name?: string };
+  }>;
   _embedded?: {
     venues?: Array<{
       name: string;
@@ -23,13 +29,43 @@ type TicketmasterEvent = {
       country?: { countryCode: string };
       location?: { latitude?: string; longitude?: string };
     }>;
-    attractions?: Array<{ name: string; images?: TicketmasterImage[] }>;
+    attractions?: Array<{
+      id: string;
+      name: string;
+      images?: TicketmasterImage[];
+      classifications?: Array<{ type?: { name?: string } }>;
+    }>;
   };
 };
 
 type TicketmasterResponse = {
   _embedded?: { events?: TicketmasterEvent[] };
 };
+
+function normalizeAttractionText(value: string): string {
+  return value
+    .normalize('NFKC')
+    .toLocaleLowerCase('en-US')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
+
+function selectNamedAttraction(event: TicketmasterEvent) {
+  const attractions = event._embedded?.attractions ?? [];
+  const title = ` ${normalizeAttractionText(event.name)} `;
+  return [...attractions]
+    .sort((left, right) => right.name.length - left.name.length)
+    .find((candidate) => title.includes(` ${normalizeAttractionText(candidate.name)} `))
+    ?? attractions[0];
+}
+
+function attractionArtistType(attraction: ReturnType<typeof selectNamedAttraction>): 'group' | 'person' | 'unknown' {
+  const type = attraction?.classifications?.find((item) => item.type?.name)?.type?.name
+    ?.toLocaleLowerCase('en-US');
+  if (type === 'group') return 'group';
+  if (type === 'individual' || type === 'person') return 'person';
+  return 'unknown';
+}
 
 export const ticketmasterAdapter: EventSourceAdapter = {
   id: 'ticketmaster-discovery',
@@ -63,16 +99,25 @@ export const ticketmasterAdapter: EventSourceAdapter = {
     const data = await ticketmasterRequest<TicketmasterResponse>('/discovery/v2/events.json', params);
     return (data?._embedded?.events ?? []).map((event) => {
       const venue = event._embedded?.venues?.[0];
+      const attraction = selectNamedAttraction(event);
       const image = selectTicketmasterImage(event.images)
-        ?? selectTicketmasterImage(event._embedded?.attractions?.[0]?.images);
+        ?? selectTicketmasterImage(attraction?.images);
       const start = event.dates.start;
+      const classificationTags = (event.classifications ?? []).flatMap((classification) => [
+        classification.genre?.name,
+        classification.subGenre?.name,
+        classification.type?.name,
+        classification.subType?.name,
+      ]).filter((value): value is string => Boolean(value));
       const startsAt =
         start.dateTime ?? `${start.localDate ?? ''}T${start.localTime ?? '00:00:00'}`;
       return {
         provider: this.id,
         providerEventId: event.id,
         name: event.name,
-        artist: event._embedded?.attractions?.[0]?.name,
+        artist: attraction?.name,
+        artistType: attractionArtistType(attraction),
+        artistProviderId: attraction?.id,
         startsAt,
         timezone: event.dates.timezone,
         venue: venue?.name,
@@ -93,6 +138,7 @@ export const ticketmasterAdapter: EventSourceAdapter = {
         imageAttribution: image?.attribution,
         imageSourceUrl: event.url,
         imageFallback: image?.fallback,
+        classificationTags,
       } satisfies DiscoveredEvent;
     });
   },

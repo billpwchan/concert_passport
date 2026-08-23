@@ -1,7 +1,8 @@
 import { en } from './catalog/en.ts';
 
 export type Locale = 'en' | 'zh-CN' | 'zh-TW';
-export type ThemePreference = 'light' | 'dark';
+export type ThemePreference = 'system' | 'light' | 'dark';
+export type ResolvedTheme = 'light' | 'dark';
 export type MessageKey = keyof typeof en;
 export type MessageValues = Record<string, string | number>;
 

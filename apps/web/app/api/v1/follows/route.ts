@@ -8,7 +8,7 @@ export async function POST(request: Request): Promise<Response> {
   const body = (await request.json()) as { artist?: string; market?: string };
   const artist = (body.artist ?? '').trim().slice(0, 100);
   const market = (body.market ?? 'ALL').toUpperCase();
-  if (artist.length < 2 || (market !== 'ALL' && !APAC_COUNTRY_CODES.has(market))) {
+  if (!artist || (market !== 'ALL' && !APAC_COUNTRY_CODES.has(market))) {
     return Response.json({ error: 'Invalid artist or market.' }, { status: 400 });
   }
   const session = getDataSession(request);

@@ -19,21 +19,44 @@ export function HomeHub({
   const { dateLocale, t } = usePreferences();
   const nextSaved = events.find((event) => new Date(event.startsAt) >= new Date());
   const next = nextSaved ?? catalogEvents.find((event) => new Date(event.startsAt) >= new Date());
-  const schedule = catalogEvents.filter((event) => event.id !== next?.id).slice(0, 6);
+  const seenArtists = new Set(next ? [(next.artist ?? next.name).toLocaleLowerCase('en-US')] : []);
+  const schedule = catalogEvents.filter((event) => {
+    if (event.id === next?.id) return false;
+    const artistKey = (event.artist ?? event.name).toLocaleLowerCase('en-US');
+    if (seenArtists.has(artistKey)) return false;
+    seenArtists.add(artistKey);
+    return true;
+  }).slice(0, 6);
+  const supportingVisuals = schedule.filter((event) => Boolean(event.imageUrl)).slice(0, 2);
   const nextTarget = next ? primaryEventHref(next) : undefined;
   return (
     <div className="page-body home-hub">
       {next ? (
         <section className="next-show-hero">
-          <Image
-            className="home-hero-image"
-            src={next.imageUrl ? `/api/v1/events/${encodeURIComponent(next.id)}/image` : '/visuals/arena-awaiting-v1.jpg'}
-            alt=""
-            fill
-            priority
-            unoptimized={Boolean(next.imageUrl)}
-            sizes="(max-width: 760px) 100vw, 1440px"
-          />
+          <div className={`home-contact-sheet supporting-${supportingVisuals.length}`} aria-hidden="true">
+            <span className="contact-sheet-frame is-primary">
+              <Image
+                src={next.imageUrl ? `/api/v1/events/${encodeURIComponent(next.id)}/image` : '/visuals/arena-awaiting-v1.jpg'}
+                alt=""
+                fill
+                priority
+                unoptimized={Boolean(next.imageUrl)}
+                sizes="(max-width: 760px) 100vw, 70vw"
+              />
+            </span>
+            {supportingVisuals.map((event) => (
+              <span className="contact-sheet-frame is-supporting" key={event.id}>
+                <Image
+                  src={`/api/v1/events/${encodeURIComponent(event.id)}/image`}
+                  alt=""
+                  fill
+                  unoptimized
+                  sizes="(max-width: 760px) 1px, 28vw"
+                />
+                <i><strong>{event.artist ?? event.name}</strong><small>{event.city ?? event.countryCode}</small></i>
+              </span>
+            ))}
+          </div>
           <span className="home-hero-scrim" aria-hidden="true" />
           <div className="home-hero-content">
             <span className="section-label">{t(nextSaved ? 'home.nextShow' : 'home.upcomingAsia')}</span>
@@ -48,6 +71,12 @@ export function HomeHub({
               )}
               <Link className="button-secondary" href={nextSaved ? '/plans' : '/atlas'}>{t(nextSaved ? 'home.allSavedShows' : 'home.findShow')}</Link>
             </div>
+          </div>
+          <div className="home-ticket-index" aria-hidden="true">
+            <span>CP / {next.countryCode ?? 'APAC'}</span>
+            <strong>{new Intl.DateTimeFormat('en-GB', {
+              day: '2-digit', month: '2-digit', year: 'numeric', timeZone: next.timezone ?? 'UTC',
+            }).format(new Date(next.startsAt))}</strong>
           </div>
           {next.imageUrl && next.imageSourceUrl ? (
             <a className="media-credit" href={next.imageSourceUrl} target="_blank" rel="noreferrer">
@@ -78,7 +107,7 @@ export function HomeHub({
           </div>
           <p>{t('home.scheduleDescription')}</p>
         </header>
-        <div className="home-show-list">
+        <div className="home-show-list" aria-label={t('home.scheduleTitle')}>
           {schedule.map((event) => {
             const target = primaryEventHref(event);
             const localDate = new Intl.DateTimeFormat(dateLocale, {
@@ -88,11 +117,25 @@ export function HomeHub({
             const month = localDate.find((part) => part.type === 'month')?.value ?? '';
             const content = (
               <>
-                <time><strong>{day}</strong><small>{month}</small></time>
-                <span className="home-show-place"><strong>{event.city ?? event.venue ?? event.countryCode ?? '—'}</strong><small>{event.countryCode ?? 'APAC'}</small></span>
-                <span className="home-show-name"><strong>{event.artist ?? event.name}</strong><small>{event.name}</small></span>
-                <span className="home-show-time"><strong>{formatVenueTime(event.startsAt, event.timezone ?? 'UTC', dateLocale)}</strong><small>{t(eventLinkMessageKey(event.bestLinkRole))}</small></span>
-                <i aria-hidden="true">{target.external ? '↗' : '→'}</i>
+                <span className={`showreel-image${event.imageUrl ? ' has-image' : ''}`}>
+                  {event.imageUrl ? (
+                    <Image
+                      src={`/api/v1/events/${encodeURIComponent(event.id)}/image`}
+                      alt=""
+                      fill
+                      unoptimized
+                      sizes="(max-width: 760px) 76vw, 24vw"
+                    />
+                  ) : null}
+                  <time><strong>{day}</strong><small>{month}</small></time>
+                  <i aria-hidden="true">{target.external ? '↗' : '→'}</i>
+                </span>
+                <span className="showreel-copy">
+                  <small>{event.city ?? event.venue ?? event.countryCode ?? '—'} · {formatVenueTime(event.startsAt, event.timezone ?? 'UTC', dateLocale)}</small>
+                  <strong>{event.artist ?? event.name}</strong>
+                  <span>{event.name}</span>
+                  <em>{t(eventLinkMessageKey(event.bestLinkRole))}</em>
+                </span>
               </>
             );
             return target.external ? (
@@ -105,7 +148,11 @@ export function HomeHub({
         </div>
         <footer className="home-schedule-actions">
           <p>{t('home.scheduleActionBody')}</p>
-          <div><Link className="button-primary" href="/atlas">{t('home.searchAll')}</Link><Link className="button-quiet" href="/passport">{t('home.openPassport')} →</Link></div>
+          <div>
+            <Link className="button-primary" href="/atlas?mode=artist">{t('home.searchAll')}</Link>
+            <Link className="button-secondary" href="/atlas?mode=trip">{t('home.planTrip')}</Link>
+            <Link className="button-quiet" href="/passport">{t('home.openPassport')} →</Link>
+          </div>
         </footer>
       </section>
     </div>

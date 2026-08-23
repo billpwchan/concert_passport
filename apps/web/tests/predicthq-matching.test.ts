@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { matchesPredictHqArtistQuery } from '../lib/sources/adapters/predicthq-matcher.ts';
+
+test('requires performer identity for ambiguous short stage names', () => {
+  assert.equal(matchesPredictHqArtistQuery({
+    title: 'FULL MOON SOUND BATH',
+    entities: [{ name: 'SPACE2B', type: 'venue' }],
+  }, 'Moon'), false);
+  assert.equal(matchesPredictHqArtistQuery({
+    title: 'Moon Asia Tour',
+    entities: [{ name: 'Moon', type: 'person' }],
+  }, 'Moon'), true);
+  assert.equal(matchesPredictHqArtistQuery({
+    title: 'KEY TO LIT',
+    entities: [{ name: 'KEY', type: 'person' }],
+  }, 'KEY'), false);
+  assert.equal(matchesPredictHqArtistQuery({
+    title: 'Rain Sounds for Sleep',
+  }, 'Rain'), false);
+});
+
+test('keeps exact artist words for distinctive names', () => {
+  assert.equal(matchesPredictHqArtistQuery({
+    title: 'IVE WORLD TOUR',
+  }, 'IVE'), true);
+  assert.equal(matchesPredictHqArtistQuery({
+    title: 'The Big Giveaway Live',
+  }, 'IVE'), false);
+  assert.equal(matchesPredictHqArtistQuery({ title: 'Stray Kids World Tour RUN IT' }, 'Stray Kids'), true);
+  assert.equal(matchesPredictHqArtistQuery({ title: '2026 LUCY 9TH CONCERT ISLAND' }, 'LUCY'), true);
+  assert.equal(matchesPredictHqArtistQuery({ title: 'Drop D of lower' }, 'DROP'), false);
+  assert.equal(matchesPredictHqArtistQuery({ title: 'PNAU and Alice Ivy' }, 'Alice'), false);
+  assert.equal(matchesPredictHqArtistQuery({ title: 'Jay Chou World Tour' }, 'Jay'), false);
+});

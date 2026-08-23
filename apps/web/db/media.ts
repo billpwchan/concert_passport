@@ -20,10 +20,43 @@ export function normalizeArtistMediaName(value: string): string {
   return (canonicalCoreArtistName(value) ?? value).toLocaleLowerCase('en-US').trim();
 }
 
-export function upsertArtistMedia(input: Omit<ArtistMediaRecord, 'normalizedName' | 'lastCheckedAt' | 'updatedAt'>): ArtistMediaRecord {
+export function upsertArtistMedia(input: Omit<ArtistMediaRecord, 'normalizedName' | 'lastCheckedAt' | 'updatedAt'>): ArtistMediaRecord | undefined {
   const db = getDb();
   const now = Date.now();
   const normalizedName = normalizeArtistMediaName(input.artistName);
+  const quarantined = db.prepare(`
+    SELECT 1 FROM media_asset_quarantine WHERE image_url = ?
+  `).get(input.imageUrl);
+  if (quarantined) {
+    db.prepare('UPDATE media_asset_quarantine SET last_seen_at = ? WHERE image_url = ?')
+      .run(now, input.imageUrl);
+    return undefined;
+  }
+  const collision = db.prepare(`
+    SELECT artist_name AS artistName
+    FROM artist_media WHERE image_url = ? AND normalized_name <> ? LIMIT 1
+  `).get(input.imageUrl, normalizedName) as { artistName: string } | undefined;
+  if (collision) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.prepare(`
+        INSERT INTO media_asset_quarantine
+          (image_url, reason, artists_json, first_seen_at, last_seen_at)
+        VALUES (?, 'cross_artist_duplicate', ?, ?, ?)
+      `).run(
+        input.imageUrl,
+        JSON.stringify([collision.artistName, input.artistName].sort()),
+        now,
+        now,
+      );
+      db.prepare('DELETE FROM artist_media WHERE image_url = ?').run(input.imageUrl);
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+    return undefined;
+  }
   db.prepare(`
     INSERT INTO artist_media
       (normalized_name, artist_name, provider, provider_artist_id, image_url, image_width,
@@ -56,6 +89,11 @@ export function upsertArtistMedia(input: Omit<ArtistMediaRecord, 'normalizedName
 export function touchArtistMedia(artistName: string): void {
   getDb().prepare('UPDATE artist_media SET last_checked_at = ? WHERE normalized_name = ?')
     .run(Date.now(), normalizeArtistMediaName(artistName));
+}
+
+export function deleteArtistMedia(artistName: string): void {
+  getDb().prepare('DELETE FROM artist_media WHERE normalized_name = ?')
+    .run(normalizeArtistMediaName(artistName));
 }
 
 export function getArtistMedia(artistName: string): ArtistMediaRecord | undefined {

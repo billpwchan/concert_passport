@@ -1,6 +1,6 @@
-import { coreArtistSearchNames } from '../lib/domain/core-artists.ts';
 import type { DiscoveredEvent } from '../lib/domain/types.ts';
 import { getDb } from './index.ts';
+import { observeDiscoveredEventArtist, recordArtistEvidence } from './artists.ts';
 import { upsertProfile } from './repository.ts';
 
 export type CanonicalEventRecord = DiscoveredEvent & {
@@ -184,7 +184,9 @@ export function upsertDiscoveredEvents(events: DiscoveredEvent[]): DiscoveredEve
   const normalized: DiscoveredEvent[] = [];
   db.exec('BEGIN IMMEDIATE');
   try {
-    for (const event of events) {
+    for (const incomingEvent of events) {
+      const observedArtist = observeDiscoveredEventArtist(incomingEvent);
+      const event = observedArtist ? { ...incomingEvent, artist: observedArtist } : incomingEvent;
       const id = `${event.provider}:${event.providerEventId}`;
       const incoming = eventSnapshot(event);
       const previous = existingStatement.get(event.provider, event.providerEventId) as (EventSnapshot & { dataAuthorityScore: number }) | undefined;
@@ -328,9 +330,7 @@ export function getCanonicalEvent(id: string): CanonicalEventRecord | undefined 
   return row ? hydrateEventRecord(row) : undefined;
 }
 
-export function getUpcomingCatalogEvents(limit = 24, now = new Date()): CanonicalEventRecord[] {
-  const artistNames = [...coreArtistSearchNames];
-  const placeholders = artistNames.map(() => '?').join(', ');
+export function getUpcomingCatalogEvents(limit = 240, now = new Date()): CanonicalEventRecord[] {
   const rows = getDb().prepare(`
     SELECT e.id, e.provider, e.provider_event_id AS providerEventId, e.name, e.artist,
       e.starts_at AS startsAt, e.timezone, e.venue, e.city, e.country_code AS countryCode,
@@ -347,10 +347,9 @@ export function getUpcomingCatalogEvents(limit = 24, now = new Date()): Canonica
     FROM canonical_events e
     LEFT JOIN artist_media m ON m.normalized_name = lower(trim(e.artist))
     WHERE datetime(e.starts_at) >= datetime(?)
-      AND lower(COALESCE(e.artist, '')) IN (${placeholders})
     ORDER BY datetime(e.starts_at) ASC
     LIMIT ?
-  `).all(now.toISOString(), ...artistNames, limit) as unknown as CanonicalEventRecord[];
+  `).all(now.toISOString(), limit) as unknown as CanonicalEventRecord[];
   return rows.map(hydrateEventRecord);
 }
 
@@ -360,6 +359,14 @@ export async function followArtist(input: {
   market: string;
 }): Promise<void> {
   await upsertProfile(input.user);
+  recordArtistEvidence({
+    canonicalName: input.artist,
+    sourceId: 'community-interest',
+    externalId: input.artist.toLocaleLowerCase('en-US'),
+    confidenceScore: 55,
+    priorityScore: 100,
+    verified: false,
+  });
   const now = Date.now();
   getDb().prepare(`
     INSERT INTO artist_follows

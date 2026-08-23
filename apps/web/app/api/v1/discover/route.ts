@@ -3,6 +3,7 @@ import { upsertDiscoveredEvents } from '@/db/events';
 import { DiscoveryInputError, normalizeDiscoveryQuery } from '@/lib/sources/query';
 import { discoverRateLimit } from '@/lib/server/rate-limit';
 import { syncArtistMedia } from '@/lib/sources/media';
+import { retainKnownKpopEvents } from '@/db/artists';
 
 export const dynamic = 'force-dynamic';
 
@@ -70,9 +71,10 @@ export async function GET(request: Request): Promise<Response> {
     }
   }
 
+  const acceptedEvents = query.artist ? result.events : retainKnownKpopEvents(result.events);
   return Response.json({
     ...result,
-    events: upsertDiscoveredEvents(result.events),
+    events: upsertDiscoveredEvents(acceptedEvents),
     artistMedia,
     connectors: eventSourceAdapters.map((adapter) => adapter.health()),
     generatedAt: new Date().toISOString(),

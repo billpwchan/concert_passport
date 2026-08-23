@@ -62,6 +62,18 @@ export const sourceRegistry: SourceChannel[] = [
     notes: 'Canonical artist identity and aliases; never treated as a ticket deadline source.',
   },
   {
+    id: 'wikidata',
+    name: 'Wikidata Query Service',
+    category: 'artist_identity',
+    markets: ['SG', 'HK', 'JP', 'TW', 'TH', 'KR', 'MY', 'PH', 'ID', 'VN', 'AU'],
+    url: 'https://query.wikidata.org/',
+    host: 'query.wikidata.org',
+    status: 'live',
+    tier: 2,
+    capabilities: ['identity'],
+    notes: 'Machine-readable K-pop genre, group identity and inception evidence used to discover newly debuted acts.',
+  },
+  {
     id: 'ticket-pia-jp',
     name: 'Ticket PIA Japan',
     category: 'ticketing',

@@ -4,7 +4,13 @@ import { zhTW } from './catalog/zh-TW.ts';
 import type { Locale, MessageKey, MessageValues } from './types.ts';
 
 export { intlLocale, localeOptions, normalizeLocale } from './types.ts';
-export type { Locale, MessageKey, MessageValues, ThemePreference } from './types.ts';
+export type {
+  Locale,
+  MessageKey,
+  MessageValues,
+  ResolvedTheme,
+  ThemePreference,
+} from './types.ts';
 
 const catalogs: Record<Locale, Record<MessageKey, string>> = {
   en,

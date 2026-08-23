@@ -17,15 +17,34 @@ export function getEventsForLinkResolution(limit = 36, now = new Date()): Resolu
         OR best_link_verified_at IS NULL
         OR best_link_verified_at < ?
       )
+      AND (
+        NOT EXISTS (
+          SELECT 1 FROM event_link_evidence e WHERE e.event_id = canonical_events.id
+        )
+        OR EXISTS (
+          SELECT 1 FROM event_link_evidence e
+          WHERE e.event_id = canonical_events.id
+            AND COALESCE(e.next_check_at, 0) <= ?
+        )
+      )
     ORDER BY CASE WHEN best_link_url IS NULL THEN 0 ELSE 1 END, datetime(starts_at) ASC
     LIMIT ?
-  `).all(now.toISOString(), now.getTime() - 12 * 60 * 60_000, limit) as unknown as ResolutionEventRow[];
+  `).all(now.toISOString(), now.getTime() - 12 * 60 * 60_000, now.getTime(), limit) as unknown as ResolutionEventRow[];
 }
 
 export function recordLinkEvidence(eventId: string, candidate: ScoredCandidate): void {
+  const db = getDb();
   const now = Date.now();
-  const retryDelay = Math.min(7 * 86_400_000, 6 * 60 * 60_000 * (2 ** Math.min(5, candidate.inspection.failureCode ? 1 : 0)));
-  getDb().prepare(`
+  const previous = db.prepare(`
+    SELECT retry_count AS retryCount FROM event_link_evidence
+    WHERE event_id = ? AND canonical_url = ?
+  `).get(eventId, candidate.canonicalUrl) as { retryCount: number } | undefined;
+  const retryCount = candidate.state === 'verified' ? 0 : (previous?.retryCount ?? 0) + 1;
+  const retryDelay = Math.min(
+    7 * 86_400_000,
+    6 * 60 * 60_000 * (2 ** Math.min(5, Math.max(0, retryCount - 1))),
+  );
+  db.prepare(`
     INSERT INTO event_link_evidence
       (id, event_id, source_id, source_event_id, candidate_url, canonical_url,
        link_role, authority, validation_state, match_score, evidence_json,
@@ -44,7 +63,7 @@ export function recordLinkEvidence(eventId: string, candidate: ScoredCandidate):
       content_hash = excluded.content_hash,
       http_status = excluded.http_status,
       failure_code = excluded.failure_code,
-      retry_count = CASE WHEN excluded.validation_state = 'verified' THEN 0 ELSE event_link_evidence.retry_count + 1 END,
+      retry_count = excluded.retry_count,
       next_check_at = excluded.next_check_at,
       last_checked_at = excluded.last_checked_at,
       last_verified_at = excluded.last_verified_at,
@@ -63,7 +82,7 @@ export function recordLinkEvidence(eventId: string, candidate: ScoredCandidate):
     candidate.inspection.contentHash ?? null,
     candidate.inspection.httpStatus ?? null,
     candidate.inspection.failureCode ?? null,
-    candidate.state === 'verified' ? 0 : 1,
+    retryCount,
     candidate.state === 'verified' ? now + 12 * 60 * 60_000 : now + retryDelay,
     now, now, candidate.state === 'verified' ? now : null, now,
   );

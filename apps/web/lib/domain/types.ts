@@ -138,6 +138,8 @@ export type DiscoveredEvent = {
   providerEventId: string;
   name: string;
   artist?: string;
+  artistType?: 'group' | 'person' | 'unknown';
+  artistProviderId?: string;
   startsAt: string;
   timezone?: string;
   venue?: string;
@@ -158,6 +160,7 @@ export type DiscoveredEvent = {
   imageAttribution?: string;
   imageSourceUrl?: string;
   imageFallback?: boolean;
+  classificationTags?: string[];
 };
 
 export type ConnectorHealth = {

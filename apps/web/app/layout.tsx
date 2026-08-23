@@ -2,7 +2,11 @@ import type { Metadata } from 'next';
 import { cookies, headers } from 'next/headers';
 import { AppFrame } from '@/components/app-frame';
 import { PreferencesProvider } from '@/components/preferences-provider';
-import { normalizeLocale, type ThemePreference } from '@/lib/i18n';
+import {
+  normalizeLocale,
+  type ResolvedTheme,
+  type ThemePreference,
+} from '@/lib/i18n';
 import { getCurrentAccount } from '@/lib/server/auth';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import './globals.css';
@@ -40,13 +44,27 @@ export default async function RootLayout({
   const preferredLocale =
     cookieStore.get('cp_locale')?.value ?? requestHeaders.get('accept-language')?.split(',')[0];
   const initialLocale = normalizeLocale(preferredLocale);
-  const storedTheme = cookieStore.get('cp_theme')?.value;
-  const initialTheme: ThemePreference = storedTheme === 'dark' ? 'dark' : 'light';
+  const storedAppearance = cookieStore.get('cp_appearance')?.value ?? cookieStore.get('cp_theme')?.value;
+  const initialAppearance: ThemePreference = storedAppearance === 'dark' || storedAppearance === 'light'
+    ? storedAppearance
+    : 'system';
+  const initialResolvedTheme: ResolvedTheme = cookieStore.get('cp_theme')?.value === 'dark' ? 'dark' : 'light';
+  const appearanceBootstrap = `try{var r=document.documentElement,a=localStorage.getItem('cp_appearance')||r.dataset.appearance||'system',t=a==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):a;r.dataset.appearance=a;r.dataset.theme=t;r.style.colorScheme=t}catch(e){}`;
 
   return (
-    <html lang={initialLocale} data-theme={initialTheme} suppressHydrationWarning>
+    <html
+      lang={initialLocale}
+      data-appearance={initialAppearance}
+      data-theme={initialResolvedTheme}
+      suppressHydrationWarning
+    >
+      <head><script dangerouslySetInnerHTML={{ __html: appearanceBootstrap }} /></head>
       <body>
-        <PreferencesProvider initialLocale={initialLocale} initialTheme={initialTheme}>
+        <PreferencesProvider
+          initialLocale={initialLocale}
+          initialAppearance={initialAppearance}
+          initialResolvedTheme={initialResolvedTheme}
+        >
           <AppFrame account={account}>{children}</AppFrame>
         </PreferencesProvider>
       </body>

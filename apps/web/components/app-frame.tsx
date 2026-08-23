@@ -2,7 +2,11 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { localeOptions, type MessageKey } from '@/lib/i18n';
+import {
+  localeOptions,
+  type MessageKey,
+  type ThemePreference,
+} from '@/lib/i18n';
 import type { PublicAccount } from '@/lib/server/auth';
 import { BrandMark } from './brand-mark';
 import { usePreferences } from './preferences-provider';
@@ -19,9 +23,22 @@ const navItems: Array<{ href: string; labelKey: MessageKey }> = [
   { href: '/passport', labelKey: 'nav.passport' },
 ];
 
+const appearanceOptions: Array<{ value: ThemePreference; labelKey: MessageKey }> = [
+  { value: 'system', labelKey: 'preferences.system' },
+  { value: 'light', labelKey: 'preferences.light' },
+  { value: 'dark', labelKey: 'preferences.dark' },
+];
+
 export function AppFrame({ children, account }: AppFrameProps) {
   const pathname = usePathname();
-  const { locale, setLocale, theme, setTheme, t } = usePreferences();
+  const {
+    locale,
+    setLocale,
+    theme,
+    appearance,
+    setAppearance,
+    t,
+  } = usePreferences();
   const isActive = (href: string) =>
     href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`);
 
@@ -61,15 +78,37 @@ export function AppFrame({ children, account }: AppFrameProps) {
               </select>
             </label>
 
-            <button
-              className="theme-control"
-              type="button"
-              onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-              aria-label={theme === 'dark' ? t('preferences.toLight') : t('preferences.toDark')}
-              title={theme === 'dark' ? t('preferences.light') : t('preferences.dark')}
-            >
-              <span className={`theme-glyph ${theme}`} aria-hidden="true" />
-            </button>
+            <details className="theme-menu">
+              <summary
+                className="theme-control"
+                role="button"
+                aria-label={t('preferences.openTheme')}
+                title={t('preferences.openTheme')}
+              >
+                <span className={`appearance-glyph ${theme}`} aria-hidden="true"><i /></span>
+              </summary>
+              <div className="theme-popover appearance-popover">
+                <div className="appearance-control" aria-label={t('preferences.appearance')}>
+                  <strong>{t('preferences.appearance')}</strong>
+                  <div>
+                    {appearanceOptions.map((option) => (
+                      <button
+                        className={appearance === option.value ? 'active' : ''}
+                        type="button"
+                        aria-pressed={appearance === option.value}
+                        onClick={(event) => {
+                          setAppearance(option.value);
+                          event.currentTarget.closest('details')?.removeAttribute('open');
+                        }}
+                        key={option.value}
+                      >
+                        {t(option.labelKey)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </details>
 
             <Link className="utility-link" href="/sources">{t('nav.sources')}</Link>
             <Link className="account-link" href="/account">

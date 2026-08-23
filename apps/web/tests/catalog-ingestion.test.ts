@@ -38,6 +38,9 @@ test('selects a real high-resolution Ticketmaster image and rejects lookalike ho
   ]);
   assert.equal(selected?.url, 'https://s1.ticketm.net/dam/a/official.jpg');
   assert.equal(selected?.attribution, 'Artist team');
+  assert.equal(selectTicketmasterImage([
+    { url: 'https://s1.ticketm.net/dam/c/placeholder.jpg', width: 2048, height: 1152, ratio: '16_9', fallback: true },
+  ]), undefined);
 });
 
 test('retains source provenance and versions only material event changes', async () => {
@@ -86,4 +89,24 @@ test('retains source provenance and versions only material event changes', async
     ORDER BY observed_at DESC, rowid DESC LIMIT 1
   `).get() as { changedFields: string };
   assert.deepEqual(JSON.parse(version.changedFields), ['startsAt']);
+});
+
+test('quarantines a media asset reused across different artist identities', async () => {
+  const { getDb } = await import('../db/index.ts');
+  const { getArtistMedia, upsertArtistMedia } = await import('../db/media.ts');
+  const shared = {
+    provider: 'test-media',
+    providerArtistId: 'one',
+    imageUrl: 'https://s1.ticketm.net/dam/a/shared.jpg',
+    imageWidth: 1200,
+    imageHeight: 675,
+    sourceUrl: 'https://www.ticketmaster.com/artist/one',
+    isFallback: false,
+  };
+  assert.ok(upsertArtistMedia({ ...shared, artistName: 'Artist One' }));
+  assert.equal(upsertArtistMedia({ ...shared, artistName: 'Artist Two', providerArtistId: 'two' }), undefined);
+  assert.equal(getArtistMedia('Artist One'), undefined);
+  assert.equal((getDb().prepare(`
+    SELECT reason FROM media_asset_quarantine WHERE image_url = ?
+  `).get(shared.imageUrl) as { reason: string }).reason, 'cross_artist_duplicate');
 });
