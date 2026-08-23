@@ -20,15 +20,23 @@ import { resolveMarketArtistCandidates } from '@/lib/sources/artists';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
+function boundedInteger(value: string | undefined, fallback: number, min: number, max: number): number {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? Math.max(min, Math.min(max, Math.floor(parsed))) : fallback;
+}
+
 export async function POST(request: Request): Promise<Response> {
   const secret = process.env.INGESTION_CRON_SECRET;
   const authorization = request.headers.get('authorization');
   if (!secret) return Response.json({ error: 'Scheduler is not configured.' }, { status: 503 });
   if (authorization !== `Bearer ${secret}`) return Response.json({ error: 'Unauthorized.' }, { status: 401 });
 
+  const artistTargetLimit = boundedInteger(process.env.INGESTION_ARTIST_TARGETS, 10, 4, 16);
+  const artistBatchSize = boundedInteger(process.env.INGESTION_ARTIST_BATCH_SIZE, 4, 1, 6);
+  const mediaBackfillLimit = boundedInteger(process.env.INGESTION_MEDIA_BACKFILL, 8, 0, 16);
   const runId = startIngestionRun('scheduled');
   const followed = getFollowedArtists(4);
-  const scheduled = getArtistsDueForIngestion(Math.max(4, 8 - followed.length));
+  const scheduled = getArtistsDueForIngestion(Math.max(4, artistTargetLimit - followed.length));
   const targets = [
     ...followed,
     ...scheduled,
@@ -55,8 +63,8 @@ export async function POST(request: Request): Promise<Response> {
   };
 
   try {
-    for (let offset = 0; offset < targets.length; offset += 3) {
-      const batchTargets = targets.slice(offset, offset + 3);
+    for (let offset = 0; offset < targets.length; offset += artistBatchSize) {
+      const batchTargets = targets.slice(offset, offset + artistBatchSize);
       const results = await Promise.all(batchTargets.map(async (target) => ({
         target,
         result: await discoverAcrossSources({
@@ -102,7 +110,7 @@ export async function POST(request: Request): Promise<Response> {
         sweep.errors.map((error) => `${error.provider}: ${error.message}`).join('; ') || undefined,
       );
     }
-    const missingMediaArtists = getUpcomingArtistsMissingMedia(12);
+    const missingMediaArtists = getUpcomingArtistsMissingMedia(mediaBackfillLimit);
     for (let offset = 0; offset < missingMediaArtists.length; offset += 4) {
       const mediaBatch = missingMediaArtists.slice(offset, offset + 4);
       const mediaResults = await Promise.allSettled(
@@ -131,6 +139,8 @@ export async function POST(request: Request): Promise<Response> {
       marketSwept: sweepMarket,
       eventsSeen,
       mediaBackfillArtists: missingMediaArtists.length,
+      artistTargetLimit,
+      artistBatchSize,
       errors: errors.length,
     });
   } catch (error) {

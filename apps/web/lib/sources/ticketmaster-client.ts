@@ -16,6 +16,8 @@ export type SelectedTicketmasterImage = {
 };
 
 let dailyUsage = { day: '', requests: 0 };
+let requestGate: Promise<void> = Promise.resolve();
+let nextRequestAt = 0;
 
 function apiKey(): string | undefined {
   return process.env.TICKETMASTER_API_KEY;
@@ -31,6 +33,22 @@ function consumeDailyBudget(): void {
   const budget = Number(process.env.TICKETMASTER_DAILY_REQUEST_BUDGET ?? 4_500);
   if (dailyUsage.requests >= budget) throw new Error('Ticketmaster daily request budget reached');
   dailyUsage.requests += 1;
+}
+
+function boundedInteger(value: string | undefined, fallback: number, min: number, max: number): number {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? Math.max(min, Math.min(max, Math.floor(parsed))) : fallback;
+}
+
+async function waitForRequestSlot(): Promise<void> {
+  const minimumInterval = boundedInteger(process.env.TICKETMASTER_MIN_INTERVAL_MS, 230, 0, 1_000);
+  const slot = requestGate.then(async () => {
+    const delay = Math.max(0, nextRequestAt - Date.now());
+    if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+    nextRequestAt = Date.now() + minimumInterval;
+  });
+  requestGate = slot.catch(() => undefined);
+  await slot;
 }
 
 export function isAllowedTicketmasterImageUrl(value: string): boolean {
@@ -79,13 +97,27 @@ export async function ticketmasterRequest<T>(
 ): Promise<T | undefined> {
   const key = apiKey();
   if (!key) return undefined;
-  consumeDailyBudget();
   params.set('apikey', key);
-  const response = await fetch(`https://app.ticketmaster.com${pathname}?${params}`, {
-    headers: { accept: 'application/json' },
-    cache: 'no-store',
-    signal: AbortSignal.timeout(8_000),
-  });
-  if (!response.ok) throw new Error(`Ticketmaster responded ${response.status}`);
-  return response.json() as Promise<T>;
+  const retries = boundedInteger(process.env.TICKETMASTER_MAX_RETRIES, 1, 0, 2);
+
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    consumeDailyBudget();
+    await waitForRequestSlot();
+    const response = await fetch(`https://app.ticketmaster.com${pathname}?${params}`, {
+      headers: { accept: 'application/json' },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (response.ok) return response.json() as Promise<T>;
+    if (response.status !== 429 || attempt === retries) {
+      throw new Error(`Ticketmaster responded ${response.status}`);
+    }
+    const retryAfterSeconds = Number(response.headers.get('retry-after') ?? 0);
+    const retryDelay = Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0
+      ? Math.min(retryAfterSeconds * 1_000, 5_000)
+      : 1_000 * (attempt + 1);
+    await new Promise((resolve) => setTimeout(resolve, retryDelay));
+  }
+
+  throw new Error('Ticketmaster request failed');
 }

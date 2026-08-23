@@ -7,6 +7,7 @@ import type { CanonicalEventRecord, SavedEventRecord } from '@/db/events';
 import { toggleEditorialSavedShow, useEditorialSavedShows } from '@/lib/client/editorial-saves';
 import { primaryEventHref } from '@/lib/domain/event-link';
 import { editorialShows, editorialSources, type EditorialShow } from '@/lib/editorial/spotlights';
+import type { MessageKey } from '@/lib/i18n';
 import { usePreferences } from './preferences-provider';
 import styles from './home-hub.module.css';
 
@@ -14,7 +15,13 @@ type DiscoveryShow = EditorialShow & { source: 'editorial' | 'catalog' };
 type MarketFilter = 'ALL' | string;
 
 const heroShows = [editorialShows[0], editorialShows[1], editorialShows[3], editorialShows[5]];
-const marketOrder = ['TW', 'HK', 'SG', 'JP', 'AU', 'TH', 'MY', 'PH', 'KR'];
+const editorialStatusKeys: Record<string, MessageKey> = {
+  'Tickets available': 'showStatus.ticketsAvailable',
+  'Three nights': 'showStatus.threeNights',
+  'Sold out': 'showStatus.soldOut',
+  'Second night added': 'showStatus.secondNightAdded',
+};
+const marketOrder = ['TW', 'HK', 'SG', 'JP', 'AU', 'NZ', 'TH', 'MY', 'PH', 'KR'];
 const fallbackPalettes = [
   ['#695cff', '#ff315f'],
   ['#00a6a6', '#c9fbff'],
@@ -28,10 +35,10 @@ function artistPalette(artist: string) {
   return fallbackPalettes[hash % fallbackPalettes.length];
 }
 
-function catalogToShow(event: CanonicalEventRecord): DiscoveryShow {
+function catalogToShow(event: CanonicalEventRecord, dateLocale: string): DiscoveryShow {
   const target = primaryEventHref(event);
   const [accent, glow] = artistPalette(event.artist ?? event.name);
-  const date = new Intl.DateTimeFormat('en-GB', {
+  const date = new Intl.DateTimeFormat(dateLocale, {
     day: '2-digit', month: 'short', timeZone: event.timezone ?? 'UTC',
   }).format(new Date(event.startsAt)).toUpperCase();
   return {
@@ -69,8 +76,7 @@ export function HomeHub({
   signedIn: boolean;
   nowIso: string;
 }) {
-  const { locale } = usePreferences();
-  const zh = locale.startsWith('zh');
+  const { dateLocale, locale, t } = usePreferences();
   const [market, setMarket] = useState<MarketFilter>('ALL');
   const [heroIndex, setHeroIndex] = useState(0);
   const [heroPaused, setHeroPaused] = useState(false);
@@ -120,7 +126,11 @@ export function HomeHub({
     const current = now - 86_400_000;
     const editorial = editorialShows
       .filter((show) => Date.parse(show.startsAt) >= current)
-      .map((show) => ({ ...show, source: 'editorial' as const }));
+      .map((show) => ({
+        ...show,
+        status: t(editorialStatusKeys[show.status] ?? 'common.officialEvent'),
+        source: 'editorial' as const,
+      }));
     const coveredArtistMarkets = new Set(editorial.map((show) => `${show.artist.toLowerCase()}|${show.market}`));
     const catalogArtistMarkets = new Set<string>();
     const catalog = catalogEvents
@@ -130,9 +140,12 @@ export function HomeHub({
         catalogArtistMarkets.add(key);
         return true;
       })
-      .map(catalogToShow);
+      .map((event) => ({
+        ...catalogToShow(event, dateLocale),
+        status: t(event.bestLinkRole === 'ticket' ? 'common.officialTickets' : 'common.officialEvent'),
+      }));
     return [...editorial, ...catalog].sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
-  }, [catalogEvents, now]);
+  }, [catalogEvents, dateLocale, now, t]);
 
   const availableMarkets = useMemo(() => new Set(allShows.map((show) => show.market)), [allShows]);
   const marketFilters = ['ALL', ...marketOrder.filter((item) => availableMarkets.has(item))];
@@ -152,32 +165,32 @@ export function HomeHub({
 
         <div className={styles.heroCopy}>
           <motion.div key={spotlight.id} initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: .16, duration: .72, ease: [0.16, 1, 0.3, 1] }}>
-            <span className={styles.heroMeta}><i />NEXT UP · {spotlight.city.toUpperCase()}</span>
+            <span className={styles.heroMeta}><i />{t('home.heroNext', { city: spotlight.city.toUpperCase() })}</span>
             <h1 className={styles.heroTitle}>{spotlight.artist}</h1>
             <p className={styles.heroTour}>{spotlight.tour}</p>
             <p className={styles.heroPlace}>{spotlight.dateLabel} · {spotlight.venue.toUpperCase()}</p>
             <div className={styles.heroActions}>
-              <ShowLink className={styles.primaryAction} show={spotlight}>{zh ? (spotlight.external ? '查看场次' : '进入这场') : (spotlight.external ? 'View show' : 'Enter this show')}<span>↗</span></ShowLink>
+              <ShowLink className={styles.primaryAction} show={spotlight}>{t(spotlight.external ? 'home.viewShow' : 'home.enterShow')}<span>↗</span></ShowLink>
               <button className={`${styles.saveAction} ${spotlightSaved ? styles.saved : ''}`} type="button" onClick={() => void saveSpotlight()}>
-                {spotlightSaved ? (zh ? '已收藏 ✓' : 'Saved ✓') : (zh ? '收藏这场 ＋' : 'Save show ＋')}
+                {t(spotlightSaved ? 'home.savedShort' : 'home.saveShow')}
               </button>
             </div>
           </motion.div>
         </div>
 
         <motion.div className={styles.countdown} initial={{ opacity: 0, x: 18 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: .9 }}>
-          <span>SHOW IN</span><div><strong>{daysToGo}</strong><small>DAYS<br />TO GO</small></div>
+          <span>{t('home.countdownLabel')}</span><div><strong>{daysToGo}</strong><small>{t('home.daysToGo', { days: daysToGo })}</small></div>
         </motion.div>
 
         {nextSaved ? (
           <Link className={styles.savedSignal} href="/plans">
-            <small>{zh ? '你收藏的下一场' : 'YOUR NEXT SAVED SHOW'}</small>
+            <small>{t('home.nextSavedLabel')}</small>
             <strong>{nextSaved.artist ?? nextSaved.name}</strong>
             <span>{nextSaved.city ?? nextSaved.venue} · {new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric' }).format(new Date(nextSaved.startsAt))}</span>
           </Link>
         ) : null}
 
-        <div className={styles.heroRail} aria-label={zh ? '焦点演出' : 'Featured shows'}>
+        <div className={styles.heroRail} aria-label={t('home.featuredShows')}>
           {heroShows.map((show, index) => (
             <button className={heroIndex === index ? styles.activeHero : ''} type="button" onClick={() => setHeroIndex(index)} aria-pressed={heroIndex === index} key={show.id}>
               <span>0{index + 1}</span><strong>{show.artist}</strong><small>{show.city} · {show.dateLabel}</small>
@@ -191,14 +204,14 @@ export function HomeHub({
         <div className={styles.discoverLead}>
           <div>
             <span className={styles.sectionIndex}>01 / DISCOVER</span>
-            <h2>{zh ? <>下一场，<br />想见谁？</> : <>Who do you<br />want to see?</>}</h2>
-            <p>{zh ? '搜艺人、城市或下一次旅行的日期。所有时间均按演出当地时间显示。' : 'Search by artist, city or the dates of your next trip. Every time follows the venue.'}</p>
+            <h2>{t('home.discoverTitle')}</h2>
+            <p>{t('home.discoverDescription')}</p>
           </div>
           <div>
             <form className={styles.searchForm} action="/atlas" method="get">
               <input type="hidden" name="mode" value="artist" />
-              <input name="artist" aria-label={zh ? '搜索艺人' : 'Search artists'} placeholder={zh ? '输入艺人名称' : 'Search an artist'} autoComplete="off" />
-              <button type="submit" aria-label={zh ? '搜索' : 'Search'}>↗</button>
+              <input name="artist" aria-label={t('home.searchArtistLabel')} placeholder={t('home.searchArtistPlaceholder')} autoComplete="off" />
+              <button type="submit" aria-label={t('common.search')}>↗</button>
             </form>
             <div className={styles.quickSearches}>
               {['ITZY', 'IVE', 'BABYMONSTER', 'BTS'].map((artist) => <Link href={`/atlas?mode=artist&artist=${encodeURIComponent(artist)}`} key={artist}>{artist}</Link>)}
@@ -207,11 +220,11 @@ export function HomeHub({
         </div>
 
         <div className={styles.calendarHead}>
-          <div><span className={styles.sectionIndex}>02 / UPCOMING</span><h3>{zh ? '已经公布的现场' : 'Shows on the calendar'}</h3></div>
-          <div className={styles.marketFilters} aria-label={zh ? '地区' : 'Market'}>
+          <div><span className={styles.sectionIndex}>02 / UPCOMING</span><h3>{t('home.upcomingTitle')}</h3></div>
+          <div className={styles.marketFilters} aria-label={t('home.marketLabel')}>
             {marketFilters.map((item) => (
               <button className={market === item ? styles.activeMarket : ''} type="button" onClick={() => setMarket(item)} aria-pressed={market === item} key={item}>
-                {item === 'ALL' ? (zh ? '全部' : 'ALL') : item}
+                {item === 'ALL' ? t('market.ALL') : item}
               </button>
             ))}
           </div>
@@ -236,7 +249,7 @@ export function HomeHub({
               </ShowLink>
             </motion.article>
           ))}
-          {!visibleShows.length ? <p className={styles.empty}>{zh ? '这个地区暂时没有已公布场次。' : 'No published dates in this market yet.'}</p> : null}
+          {!visibleShows.length ? <p className={styles.empty}>{t('home.noPublishedMarket')}</p> : null}
         </motion.div>
       </section>
 
@@ -244,8 +257,8 @@ export function HomeHub({
         <div className={styles.passportCopy}>
           <span className={styles.sectionIndex}>03 / PASSPORT</span>
           <h2>KEEP<br />THE NIGHT.</h2>
-          <p>{zh ? '看过的艺人、去过的城市和你留下的照片，组成自己的现场档案。' : 'Artists, cities and the photos you kept — one live archive that is yours.'}</p>
-          <Link href="/passport">{zh ? '打开我的 Passport' : 'Open my Passport'}<span>↗</span></Link>
+          <p>{t('home.passportPitch')}</p>
+          <Link href="/passport">{t('home.openPassport')}<span>↗</span></Link>
         </div>
         <div className={styles.passportVisual} aria-hidden="true">
           <div className={styles.passportOrb} />

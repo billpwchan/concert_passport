@@ -71,6 +71,14 @@
 .entry button { width: max-content; height: 48px; padding: 0 23px; border: 0; border-radius: 999px; background: #f4f4ef; color: #09090c; font-size: 9px; font-weight: 850; letter-spacing: .06em; cursor: pointer; }
 .message { align-self: center; color: #ff859f; font-size: 9px; }
 
+:global(html[data-script="cjk"]) .passport { font-family: var(--font-ui); }
+:global(html[data-script="cjk"]) :is(.eyebrow,.owner,.stats dt,.archiveHead span,.archiveHead a,.emptyCopy span,.entryIntro span,.entry label > span,.entry button) { letter-spacing:.035em; }
+:global(html[data-script="cjk"]) .hero h1 { max-width:8em; margin-left:0; font-size:clamp(60px,9vw,142px); letter-spacing:-.045em; line-height:1.02; }
+:global(html[data-script="cjk"]) .archiveHead h2 { letter-spacing:-.04em; line-height:1.08; }
+:global(html[data-script="cjk"]) .emptyCopy h3 { font-size:clamp(44px,5.5vw,80px); letter-spacing:-.04em; line-height:1.05; }
+:global(html[data-script="cjk"]) .entryIntro h2 { font-size:clamp(42px,5.2vw,76px); letter-spacing:-.04em; line-height:1.06; }
+:global(html[data-script="cjk"]) .entry button { width:auto; min-height:48px; height:auto; padding-top:10px; padding-bottom:10px; text-align:center; }
+
 @media (max-width: 860px) {
   .stampCard,
   .stampCard:nth-child(n) { grid-column: span 6; }
@@ -82,6 +90,7 @@
 @media (max-width: 620px) {
   .hero { min-height: 650px; padding: 88px 18px 190px; }
   .hero h1 { font-size: 24vw; }
+  :global(html[data-script="cjk"]) .hero h1 { max-width:7em; font-size:17vw; line-height:1.05; }
   .stats { right: 18px; bottom: 44px; left: 18px; grid-template-columns: repeat(2, 1fr); }
   .stats > div { min-height: 74px; padding: 13px !important; border-bottom: 1px solid rgba(255,255,255,.13); }
   .stats dd { margin-top: 4px; font-size: 27px; }

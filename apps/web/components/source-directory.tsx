@@ -9,7 +9,7 @@ import {
 import { usePreferences } from './preferences-provider';
 import { SourceLogo } from './source-logo';
 
-const markets: Array<'ALL' | MarketCode> = ['ALL', 'SG', 'HK', 'TW', 'TH', 'KR', 'MY', 'PH', 'ID', 'VN', 'JP', 'AU'];
+const markets: Array<'ALL' | MarketCode> = ['ALL', 'SG', 'HK', 'TW', 'TH', 'KR', 'MY', 'PH', 'ID', 'VN', 'JP', 'AU', 'NZ'];
 const categories: Array<'ALL' | SourceChannel['category']> = [
   'ALL',
   'fan_platform',

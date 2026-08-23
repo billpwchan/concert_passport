@@ -14,7 +14,7 @@ import { ConcertMap, type AtlasMapPoint } from './concert-map';
 import { usePreferences } from './preferences-provider';
 
 const MARKET_OPTIONS: Array<'ALL' | MarketCode> = [
-  'ALL', 'SG', 'HK', 'TW', 'TH', 'KR', 'MY', 'PH', 'ID', 'VN', 'AU', 'JP',
+  'ALL', 'SG', 'HK', 'TW', 'TH', 'KR', 'MY', 'PH', 'ID', 'VN', 'AU', 'NZ', 'JP',
 ];
 
 type DiscoveryPayload = {
@@ -64,7 +64,8 @@ const NEARBY_MARKETS: Partial<Record<MarketCode, MarketCode[]>> = {
   JP: ['KR', 'TW', 'HK'], TW: ['HK', 'JP', 'KR', 'PH'],
   TH: ['SG', 'MY', 'VN', 'HK'], KR: ['JP', 'TW', 'HK'],
   MY: ['SG', 'TH', 'ID'], PH: ['HK', 'TW', 'SG'],
-  ID: ['SG', 'MY', 'AU'], VN: ['TH', 'SG', 'HK'], AU: ['SG', 'ID', 'PH'],
+  ID: ['SG', 'MY', 'AU'], VN: ['TH', 'SG', 'HK'], AU: ['NZ', 'SG', 'ID'],
+  NZ: ['AU', 'SG', 'PH'],
 };
 
 export function AtlasExplorer({

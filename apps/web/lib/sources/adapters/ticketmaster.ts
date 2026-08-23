@@ -5,6 +5,7 @@ import {
   ticketmasterRequest,
   type TicketmasterImage,
 } from '@/lib/sources/ticketmaster-client';
+import { buildTicketmasterQueries } from '@/lib/sources/coverage-windows';
 import type { EventSourceAdapter } from './types';
 
 type TicketmasterEvent = {
@@ -40,9 +41,8 @@ type TicketmasterEvent = {
 
 type TicketmasterResponse = {
   _embedded?: { events?: TicketmasterEvent[] };
+  page?: { size: number; totalElements: number; totalPages: number; number: number };
 };
-
-const ARTIST_FANOUT_MARKETS = ['SG', 'HK', 'AU'] as const;
 
 function normalizeAttractionText(value: string): string {
   return value
@@ -84,28 +84,18 @@ export const ticketmasterAdapter: EventSourceAdapter = {
   },
   async discover(query: DiscoveryQuery): Promise<DiscoveredEvent[]> {
     if (!ticketmasterConfigured()) return [];
-    const markets = query.countryCode
-      ? [query.countryCode]
-      : query.artist && !query.city
-        ? [...ARTIST_FANOUT_MARKETS]
-        : [undefined];
-    const responses = await Promise.allSettled(markets.map(async (market) => {
-      const params = new URLSearchParams({
-        classificationName: 'music',
-        size: '50',
-        sort: 'date,asc',
-      });
-      if (query.artist) params.set('keyword', query.artist);
-      if (query.city) params.set('city', query.city);
-      if (market) params.set('countryCode', market);
-      if (query.startDateTime) params.set('startDateTime', query.startDateTime);
-      if (query.endDateTime) params.set('endDateTime', query.endDateTime);
-      return ticketmasterRequest<TicketmasterResponse>('/discovery/v2/events.json', params);
-    }));
+    const queryParams = buildTicketmasterQueries(query);
+    if (!queryParams.length) return [];
+    const responses = await Promise.allSettled(queryParams.map((params) => (
+      ticketmasterRequest<TicketmasterResponse>('/discovery/v2/events.json', params)
+    )));
+    const rejected = responses.filter((result): result is PromiseRejectedResult => result.status === 'rejected');
+    if (rejected.length) {
+      throw new AggregateError(rejected.map((result) => result.reason), `Ticketmaster failed ${rejected.length}/${responses.length} queries`);
+    }
     const fulfilled = responses.filter((result): result is PromiseFulfilledResult<TicketmasterResponse | undefined> => (
       result.status === 'fulfilled'
     ));
-    if (!fulfilled.length && responses[0]?.status === 'rejected') throw responses[0].reason;
     const providerEvents = fulfilled.flatMap((result) => result.value?._embedded?.events ?? []);
     return [...new Map(providerEvents.map((event) => [event.id, event])).values()].map((event) => {
       const venue = event._embedded?.venues?.[0];

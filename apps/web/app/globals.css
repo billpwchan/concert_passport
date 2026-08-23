@@ -50,6 +50,16 @@
     --font-display: "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
   }
 
+  html:lang(ja) {
+    --font-ui: "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif;
+    --font-display: "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif;
+  }
+
+  html:lang(ko) {
+    --font-ui: "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif;
+    --font-display: "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif;
+  }
+
   [data-theme="dark"] {
     --paper: #10110f;
     --surface: #161714;
@@ -86,6 +96,10 @@
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
   }
+  html[data-script="cjk"] body { letter-spacing: 0; line-break: strict; word-break: normal; }
+  html[data-script="cjk"] :is(h1, h2, h3) { text-wrap: balance; }
+  html[data-script="cjk"] :is(p, li, dd) { overflow-wrap: break-word; text-wrap: pretty; }
+  html[data-script="cjk"] :is(button, a, label, dt, small) { line-break: auto; }
   ::selection { background: var(--accent); color: var(--accent-ink); }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
   input::placeholder { color: var(--ink-faint); }

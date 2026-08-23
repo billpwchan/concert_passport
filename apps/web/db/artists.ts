@@ -591,7 +591,7 @@ export function getMarketCoverage(now = new Date()): MarketCoverage[] {
     `).all() as Array<{ market: MarketCode; lastCheckedAt?: number }>)
       .map((row) => [row.market, row.lastCheckedAt]),
   );
-  const markets: MarketCode[] = ['SG', 'HK', 'JP', 'TW', 'TH', 'KR', 'MY', 'PH', 'ID', 'VN', 'AU'];
+  const markets: MarketCode[] = ['SG', 'HK', 'JP', 'TW', 'TH', 'KR', 'MY', 'PH', 'ID', 'VN', 'AU', 'NZ'];
   return markets.map((market) => ({
     market,
     eventCount: eventCounts.get(market) ?? 0,

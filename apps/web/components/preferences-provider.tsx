@@ -43,6 +43,7 @@ export function PreferencesProvider({
   useEffect(() => {
     document.documentElement.lang = locale;
     document.documentElement.dataset.locale = locale;
+    document.documentElement.dataset.script = locale === 'en' ? 'latin' : 'cjk';
     window.localStorage.setItem('cp_locale', locale);
     document.cookie = `cp_locale=${locale}; path=/; max-age=31536000; samesite=lax`;
   }, [locale]);

@@ -43,6 +43,13 @@
 .empty a { display: flex; width: max-content; height: 49px; align-items: center; margin: 31px auto 0; padding: 0 21px; border-radius: 999px; background: #f4f4ef; color: #09090c; font-size: 9px; font-weight: 850; }
 .empty a i { margin-left: 30px; color: #ff315f; font-size: 16px; font-style: normal; }
 
+:global(html[data-script="cjk"]) .savedPage,
+:global(html[data-script="cjk"]) .empty { font-family: var(--font-ui); }
+:global(html[data-script="cjk"]) :is(.eyebrow,.heroMeta,.heroAction,.moreHead span,.empty span) { letter-spacing:.035em; }
+:global(html[data-script="cjk"]) .moreHead h2 { letter-spacing:-.04em; line-height:1.08; }
+:global(html[data-script="cjk"]) .empty h1 { max-width:8em; margin-right:auto; margin-left:auto; font-size:clamp(54px,9vw,128px); letter-spacing:-.045em; line-height:1.04; }
+:global(html[data-script="cjk"]) .empty a { height:auto; min-height:49px; padding-top:10px; padding-bottom:10px; }
+
 @media (max-width:760px) {
   .hero { min-height: calc(100svh - 58px); }
   .heroImage { background-position: 53% center; }
@@ -55,4 +62,5 @@
   .cardImage { aspect-ratio:5/4; }
   .empty { min-height:calc(100svh - 58px); padding-bottom:140px; }
   .empty h1 { font-size:23vw; }
+  :global(html[data-script="cjk"]) .empty h1 { font-size:17vw; line-height:1.06; }
 }

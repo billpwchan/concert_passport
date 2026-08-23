@@ -31,8 +31,7 @@ function ViewLink({ show, children, className }: { show: SavedView; children: Re
 }
 
 export function SavedShowsDirectory({ events }: { events: SavedEventRecord[] }) {
-  const { locale } = usePreferences();
-  const zh = locale.startsWith('zh');
+  const { dateLocale, t } = usePreferences();
   const editorialSaved = useEditorialSavedShows();
   const catalog: SavedView[] = events.map((event) => {
     const target = primaryEventHref(event);
@@ -48,7 +47,7 @@ export function SavedShowsDirectory({ events }: { events: SavedEventRecord[] }) 
       city: editorialMatch?.city ?? event.city ?? event.countryCode ?? '—',
       venue: editorialMatch?.venue ?? event.venue ?? '',
       startsAt: event.startsAt,
-      dateLabel: editorialMatch?.dateLabel ?? new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', timeZone: event.timezone ?? 'UTC' }).format(new Date(event.startsAt)).toUpperCase(),
+      dateLabel: editorialMatch?.dateLabel ?? new Intl.DateTimeFormat(dateLocale, { day: '2-digit', month: 'short', timeZone: event.timezone ?? 'UTC' }).format(new Date(event.startsAt)).toUpperCase(),
       image: editorialMatch?.image ?? (event.imageUrl ? `/api/v1/events/${encodeURIComponent(event.id)}/image` : ''),
       href: editorialMatch?.href ?? target.href,
       external: editorialMatch?.external ?? target.external,
@@ -67,10 +66,10 @@ export function SavedShowsDirectory({ events }: { events: SavedEventRecord[] }) 
     return (
       <section className={styles.empty}>
         <div>
-          <span>YOUR SAVED SHOWS</span>
-          <h1>{zh ? <>还没有<br />收藏。</> : <>NOTHING<br />SAVED.</>}</h1>
-          <p>{zh ? '找到想看的场次后，收藏会留在这里。' : 'When you find a show you want, it will stay here.'}</p>
-          <Link href="/atlas">{zh ? '找演出' : 'FIND A SHOW'}<i>↗</i></Link>
+          <span>{t('saved.eyebrow')}</span>
+          <h1>{t('saved.emptyTitle')}</h1>
+          <p>{t('saved.emptyDescription')}</p>
+          <Link href="/atlas">{t('saved.findShow')}<i>↗</i></Link>
         </div>
       </section>
     );
@@ -84,17 +83,17 @@ export function SavedShowsDirectory({ events }: { events: SavedEventRecord[] }) 
         {next.image?<div className={styles.heroImage} style={{ backgroundImage: `url("${next.image}")` }} role="img" aria-label={`${next.artist} ${next.tour}`} />:<div className={styles.heroFallback} style={{'--fallback-a':nextFallbackA,'--fallback-b':nextFallbackB} as React.CSSProperties} role="img" aria-label={next.artist}><span>{next.artist}</span></div>}
         <div className={styles.heroDate}><strong>{next.dateLabel.split(/[— ]/)[0]}</strong><span>{next.dateLabel} · {new Date(next.startsAt).getUTCFullYear()}</span></div>
         <div className={styles.heroCopy}>
-          <span className={styles.eyebrow}>{zh ? '下一场' : 'UP NEXT'}</span>
+          <span className={styles.eyebrow}>{t('saved.next')}</span>
           <h1>{next.artist}</h1>
           <p className={styles.heroTour}>{next.tour}</p>
           <p className={styles.heroMeta}>{next.city.toUpperCase()} · {next.venue.toUpperCase()}</p>
-          <ViewLink className={styles.heroAction} show={next}>{zh ? '打开这场' : 'OPEN SHOW'}<span>↗</span></ViewLink>
+          <ViewLink className={styles.heroAction} show={next}>{t('saved.openShow')}<span>↗</span></ViewLink>
         </div>
       </section>
 
       {remaining.length ? (
         <section className={styles.more}>
-          <header className={styles.moreHead}><div><span>ALSO SAVED</span><h2>{zh ? '还想去这些现场' : 'Also on your list'}</h2></div><strong>{String(remaining.length).padStart(2,'0')}</strong></header>
+          <header className={styles.moreHead}><div><span>{t('saved.alsoEyebrow')}</span><h2>{t('saved.alsoTitle')}</h2></div><strong>{String(remaining.length).padStart(2,'0')}</strong></header>
           <div className={styles.showList}>
             {remaining.map((show) => {
               const [fallbackA,fallbackB]=fallbackPalette(show.artist);

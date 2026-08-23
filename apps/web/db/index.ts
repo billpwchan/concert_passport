@@ -407,7 +407,7 @@ export function getDb(): DatabaseSync {
       AND official_url LIKE 'https://www.predicthq.com/events/%';
     INSERT OR IGNORE INTO market_discovery_state (market_code, updated_at) VALUES
       ('SG', 0), ('HK', 0), ('JP', 0), ('TW', 0), ('TH', 0), ('KR', 0),
-      ('MY', 0), ('PH', 0), ('ID', 0), ('VN', 0), ('AU', 0);
+      ('MY', 0), ('PH', 0), ('ID', 0), ('VN', 0), ('AU', 0), ('NZ', 0);
   `);
   const ambiguousMediaNames = [...ambiguousArtistNames];
   database.prepare(`

@@ -9,7 +9,8 @@ export type MarketCode =
   | 'PH'
   | 'ID'
   | 'VN'
-  | 'AU';
+  | 'AU'
+  | 'NZ';
 
 export type Confidence = 'official' | 'verified' | 'reported' | 'unverified';
 

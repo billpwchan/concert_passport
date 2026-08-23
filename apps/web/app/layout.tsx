@@ -56,6 +56,7 @@ export default async function RootLayout({
       lang={initialLocale}
       data-appearance={initialAppearance}
       data-theme={initialResolvedTheme}
+      data-script={initialLocale === 'en' ? 'latin' : 'cjk'}
       data-scroll-behavior="smooth"
       suppressHydrationWarning
     >
