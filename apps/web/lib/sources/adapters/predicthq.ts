@@ -1,5 +1,5 @@
 import type { DiscoveredEvent, DiscoveryQuery } from '@/lib/domain/types';
-import { canonicalCatalogArtistName } from '@/db/artists';
+import { canonicalCatalogArtistName, getCatalogArtistIdentityProfile } from '@/db/artists';
 import { buildPredictHqSearchWindows } from '@/lib/sources/coverage-windows';
 import { matchesPredictHqArtistQuery } from './predicthq-matcher';
 import type { EventSourceAdapter } from './types';
@@ -97,17 +97,26 @@ export const predictHqAdapter: EventSourceAdapter = {
     const providerEvents = [...new Map(
       responses.flatMap((data) => data.results ?? []).map((event) => [event.id, event]),
     ).values()];
-    return providerEvents.filter((event) => matchesPredictHqArtistQuery(event, query.artist)).map((event) => {
+    const expectedArtistType = query.artist
+      ? getCatalogArtistIdentityProfile(query.artist)?.artistType
+      : undefined;
+    return providerEvents.filter((event) => (
+      matchesPredictHqArtistQuery(event, query.artist, expectedArtistType)
+    )).map((event) => {
       const coordinates = event.geo?.geometry?.coordinates ?? event.location;
       const venue = event.entities?.find((entity) => entity.type === 'venue');
+      const performer = event.entities?.find((entity) => entity.type === 'person')
+        ?? event.entities?.find((entity) => entity.type === 'organization');
       return {
         provider: this.id,
         providerEventId: event.id,
         name: event.title,
         artist: canonicalCatalogArtistName(query.artist ?? '')
-          ?? event.entities?.find((entity) => entity.type === 'person')?.name
-          ?? event.entities?.find((entity) => entity.type === 'organization')?.name
+          ?? performer?.name
           ?? query.artist,
+        artistType: performer?.type === 'person'
+          ? 'person'
+          : performer?.type === 'organization' ? 'group' : 'unknown',
         startsAt: event.start,
         timezone: event.timezone,
         venue: venue?.name,

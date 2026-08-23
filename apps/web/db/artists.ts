@@ -58,7 +58,7 @@ export type ArtistCatalogSummary = {
 
 export type CatalogArtistIdentityProfile = {
   canonicalName: string;
-  artistType: string;
+  artistType: 'group' | 'person' | 'unknown';
   confidenceScore: number;
   sourceCount: number;
 };
@@ -500,14 +500,20 @@ export function retainKnownKpopEvents(events: DiscoveredEvent[]): DiscoveredEven
       .filter((candidate) => eventArtistIdentityIsCompatible(candidate, event))
       .find((candidate) => matchesPredictHqArtistQuery({
         title: event.name,
-        entities: rawArtist ? [{ name: rawArtist, type: 'person' }] : [],
-      }, candidate));
+        entities: rawArtist ? [{
+          name: rawArtist,
+          type: event.artistType === 'group' ? 'organization' : 'person',
+        }] : [],
+      }, candidate, getCatalogArtistIdentityProfile(candidate)?.artistType));
     if (artist) return [{ ...event, artist }];
     if (!rawArtist || !hasKpopClassification(event)
       || !matchesPredictHqArtistQuery({
         title: event.name,
-        entities: [{ name: rawArtist, type: 'person' }],
-      }, rawArtist)) return [];
+        entities: [{
+          name: rawArtist,
+          type: event.artistType === 'group' ? 'organization' : 'person',
+        }],
+      }, rawArtist, event.artistType)) return [];
     const observed = observeDiscoveredEventArtist(event);
     return observed ? [{ ...event, artist: observed }] : [];
   });

@@ -45,3 +45,22 @@ test('accepts an exact K-pop group organization entity without title repetition'
     entities: [{ name: 'Unrelated Promoter', type: 'organization' }],
   }, 'ITZY'), false);
 });
+
+test('rejects prefix collisions and same-name performers of the wrong type', () => {
+  assert.equal(matchesPredictHqArtistQuery({
+    title: 'Deux Yan from: The Netherlands JAPAN TOUR in Osaka',
+    entities: [{ name: 'Lhinen', type: 'organization' }],
+  }, 'Deux', 'group'), false);
+  assert.equal(matchesPredictHqArtistQuery({
+    title: 'vurtnight Rrose',
+    entities: [{ name: 'Lucy', type: 'person' }],
+  }, 'LUCY', 'group'), false);
+  assert.equal(matchesPredictHqArtistQuery({
+    title: 'LUCY',
+    entities: [{ name: 'Lucy', type: 'person' }],
+  }, 'LUCY', 'group'), false);
+  assert.equal(matchesPredictHqArtistQuery({
+    title: '2026 LUCY 9TH CONCERT ISLAND',
+    entities: [{ name: 'Lucy', type: 'organization' }],
+  }, 'LUCY', 'group'), true);
+});

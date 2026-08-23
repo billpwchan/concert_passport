@@ -2,6 +2,7 @@ import type { DiscoveredEvent, DiscoveryQuery } from '@/lib/domain/types';
 import {
   canonicalCatalogArtistName,
   eventArtistIdentityIsCompatible,
+  getCatalogArtistIdentityProfile,
   normalizeArtistIdentity,
 } from '@/db/artists';
 import { isAmbiguousArtistName } from '@/lib/domain/ambiguous-artist-names';
@@ -55,6 +56,7 @@ export async function discoverAcrossSources(
       }
     }
   }
+  const targetProfile = targetArtist ? getCatalogArtistIdentityProfile(targetArtist) : undefined;
   results.forEach((result, index) => {
     if (result.status === 'fulfilled') {
       const accepted = result.value.events
@@ -66,8 +68,11 @@ export async function discoverAcrossSources(
             && normalizeArtistIdentity(event.artist) === normalizeArtistIdentity(targetArtist);
           const titleEvidence = matchesPredictHqArtistQuery({
             title: event.name,
-            entities: event.artist ? [{ name: event.artist, type: 'person' }] : [],
-          }, targetArtist);
+            entities: event.artist ? [{
+              name: event.artist,
+              type: event.artistType === 'group' ? 'organization' : 'person',
+            }] : [],
+          }, targetArtist, targetProfile?.artistType);
           if (canonicalCatalogArtistName(targetArtist)
             && !eventArtistIdentityIsCompatible(targetArtist, event)) return false;
           return isAmbiguousArtistName(targetArtist)

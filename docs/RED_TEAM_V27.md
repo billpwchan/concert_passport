@@ -70,11 +70,25 @@ Production had associated the group LUCY with Wikidata `Q27951671`, the same-nam
 - The media job uses the existing private scheduler bearer token and remains inaccessible without it.
 - Deployment continues to touch only the `concert-passport-*` containers, its dedicated discovery network and its existing Caddy site entry. JChart and Flightlog containers are out of scope.
 
+## Round 5 — live catalog truth audit
+
+### Findings
+
+- A production row linked the Korean duo Deux to “Deux Yan from: The Netherlands JAPAN TOUR in Osaka” because the old matcher allowed an artist-name prefix followed by an unrelated word before “tour”.
+- A production row linked the band LUCY to “vurtnight Rrose” because PredictHQ supplied a same-name solo person entity and the event pipeline did not compare provider entity type with catalog artist type.
+
+### Changes
+
+- Artist-led title matches now require the live intent immediately after the artist name, with a bounded ordinal exception such as “LUCY 9TH CONCERT”.
+- PredictHQ person/organization entities are mapped to person/group evidence and checked against the catalog identity type at both adapter and publication gates.
+- An explicit same-name provider entity with the wrong type overrides weak title evidence and is rejected.
+- The two provider-verified contaminated rows are removed during startup repair. The production count becomes 88 upcoming performances rather than retaining two false positives to make coverage look larger.
+
 ## Verification gates
 
 - TypeScript: pass
 - ESLint: pass
-- Node test suite: 66/66 pass
+- Node test suite: 67/67 pass
 - Next.js production build: pass
 - Local HTTP home route: 200
 - Local missing-artist visual route: 200 `image/svg+xml`, explicitly marked `brand-fallback`

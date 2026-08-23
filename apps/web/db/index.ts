@@ -453,6 +453,11 @@ export function getDb(): DatabaseSync {
     UPDATE artist_catalog
     SET source_count = (SELECT COUNT(*) FROM artist_sources WHERE artist_id = artist_catalog.id)
     WHERE normalized_name = 'lucy';
+
+    -- These rows were published before PredictHQ performer-type checks were strict enough.
+    -- Both IDs were re-verified against the provider payload and are different performers.
+    DELETE FROM canonical_events
+    WHERE id IN ('predicthq:YsfShULyDLBFpbhPsq', 'predicthq:wsFPHNbrcq9Bmie9rN');
   `);
   return database;
 }
