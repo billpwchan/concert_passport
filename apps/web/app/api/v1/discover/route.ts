@@ -1,5 +1,5 @@
 import { discoverAcrossSources, eventSourceAdapters } from '@/lib/sources/adapters';
-import { getCanonicalEvent, upsertDiscoveredEvents } from '@/db/events';
+import { searchUpcomingCatalogEvents, upsertDiscoveredEvents } from '@/db/events';
 import { DiscoveryInputError, normalizeDiscoveryQuery } from '@/lib/sources/query';
 import { discoverRateLimit } from '@/lib/server/rate-limit';
 import { syncArtistMedia } from '@/lib/sources/media';
@@ -35,14 +35,20 @@ export async function GET(request: Request): Promise<Response> {
     throw error;
   }
 
+  const storedMatches = searchUpcomingCatalogEvents(query);
+  const needsLiveDiscovery = storedMatches.length === 0;
   const cacheKey = JSON.stringify(query);
-  const cached = resultCache.get(cacheKey);
+  const cached = needsLiveDiscovery ? resultCache.get(cacheKey) : undefined;
   const cacheHit = Boolean(cached && cached.expiresAt > Date.now());
-  const result = cacheHit
-    ? cached!.payload
-    : await discoverAcrossSources(query);
+  const result: Awaited<ReturnType<typeof discoverAcrossSources>> = needsLiveDiscovery
+    ? (cacheHit ? cached!.payload : await discoverAcrossSources(query))
+    : {
+        events: [],
+        errors: [],
+        providers: [{ provider: 'stored-catalog', eventsSeen: storedMatches.length, errorsSeen: 0 }],
+      };
 
-  if (!cacheHit) {
+  if (needsLiveDiscovery && !cacheHit) {
     if (resultCache.size >= MAX_CACHE_ENTRIES) {
       const oldestKey = resultCache.keys().next().value;
       if (oldestKey) resultCache.delete(oldestKey);
@@ -51,7 +57,7 @@ export async function GET(request: Request): Promise<Response> {
   }
 
   let artistMedia;
-  if (query.artist) {
+  if (query.artist && needsLiveDiscovery) {
     try {
       const media = await syncArtistMedia(query.artist);
       if (media) {
@@ -72,13 +78,15 @@ export async function GET(request: Request): Promise<Response> {
   }
 
   const acceptedEvents = query.artist ? result.events : retainKnownKpopEvents(result.events);
-  const storedEvents = upsertDiscoveredEvents(acceptedEvents);
-  const canonicalEvents = [...new Set(storedEvents.map((event) => event.canonicalId).filter(Boolean))]
-    .map((id) => getCanonicalEvent(id!))
-    .filter((event) => Boolean(event));
+  upsertDiscoveredEvents(acceptedEvents);
+  const canonicalEvents = (acceptedEvents.length ? searchUpcomingCatalogEvents(query) : storedMatches).map((event) => ({
+    ...event,
+    canonicalId: event.id,
+  }));
   return Response.json({
     ...result,
     events: canonicalEvents,
+    catalogMatches: canonicalEvents.length,
     artistMedia,
     connectors: eventSourceAdapters.map((adapter) => adapter.health()),
     generatedAt: new Date().toISOString(),

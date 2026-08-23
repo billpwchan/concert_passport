@@ -15,18 +15,18 @@ export const metadata: Metadata = {
   metadataBase: new URL(
     process.env.CONCERT_PASSPORT_SITE_URL ?? 'https://concert-passport.52-198-144-26.sslip.io',
   ),
-  title: 'Concert Passport — K-pop shows, in one place',
+  title: 'Concert Passport — Find the show. Keep the night.',
   description:
-    'Find K-pop shows across Asia, save ticket windows and keep every live memory.',
+    'Discover upcoming K-pop shows across Asia, save the ones you want, and keep every night in your Passport.',
   openGraph: {
     title: 'Concert Passport',
-    description: 'K-pop dates, ticket windows and every city you made it to.',
+    description: 'Find the show. Keep the night.',
     images: [{ url: '/og.png', width: 1200, height: 630, alt: 'Concert Passport' }],
   },
   twitter: {
     card: 'summary_large_image',
     title: 'Concert Passport',
-    description: 'K-pop dates, ticket windows and every city you made it to.',
+    description: 'Find the show. Keep the night.',
     images: ['/og.png'],
   },
 };
@@ -56,6 +56,7 @@ export default async function RootLayout({
       lang={initialLocale}
       data-appearance={initialAppearance}
       data-theme={initialResolvedTheme}
+      data-scroll-behavior="smooth"
       suppressHydrationWarning
     >
       <head><script dangerouslySetInnerHTML={{ __html: appearanceBootstrap }} /></head>

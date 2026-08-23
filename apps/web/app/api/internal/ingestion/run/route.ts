@@ -1,6 +1,7 @@
 import {
   finishIngestionRun,
   getFollowedArtists,
+  getUpcomingArtistsMissingMedia,
   recordConnectorRunItems,
   startIngestionRun,
   upsertDiscoveredEvents,
@@ -101,6 +102,21 @@ export async function POST(request: Request): Promise<Response> {
         sweep.errors.map((error) => `${error.provider}: ${error.message}`).join('; ') || undefined,
       );
     }
+    const missingMediaArtists = getUpcomingArtistsMissingMedia(12);
+    for (let offset = 0; offset < missingMediaArtists.length; offset += 4) {
+      const mediaBatch = missingMediaArtists.slice(offset, offset + 4);
+      const mediaResults = await Promise.allSettled(
+        mediaBatch.map((artist) => syncArtistMedia(artist, true)),
+      );
+      mediaResults.forEach((result, index) => {
+        if (result.status === 'rejected') {
+          errors.push({
+            provider: 'artist-media',
+            message: `${mediaBatch[index]}: ${result.reason instanceof Error ? result.reason.message : 'Media refresh failed'}`,
+          });
+        }
+      });
+    }
     recordConnectorRunItems(runId, [...providerTotals].map(([connectorId, totals]) => ({ connectorId, ...totals })));
     finishIngestionRun({
       id: runId,
@@ -114,6 +130,7 @@ export async function POST(request: Request): Promise<Response> {
       artistsChecked: targets.length,
       marketSwept: sweepMarket,
       eventsSeen,
+      mediaBackfillArtists: missingMediaArtists.length,
       errors: errors.length,
     });
   } catch (error) {

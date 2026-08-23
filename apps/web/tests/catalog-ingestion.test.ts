@@ -185,3 +185,27 @@ test('quarantines a media asset reused across different artist identities', asyn
     SELECT reason FROM media_asset_quarantine WHERE image_url = ?
   `).get(shared.imageUrl) as { reason: string }).reason, 'cross_artist_duplicate');
 });
+
+test('returns stored upcoming shows when live connectors have no fresh match', async () => {
+  const { searchUpcomingCatalogEvents, upsertDiscoveredEvents } = await import('../db/events.ts');
+  upsertDiscoveredEvents([{
+    provider: 'official-tour',
+    providerEventId: 'stored-itzy-taipei',
+    name: 'ITZY 3RD WORLD TOUR IN TAIPEI',
+    artist: 'ITZY',
+    startsAt: '2027-03-06T11:00:00Z',
+    timezone: 'Asia/Taipei',
+    venue: 'Taipei Arena',
+    city: 'Taipei',
+    countryCode: 'TW',
+    officialUrl: 'https://tickets.example/itzy-taipei',
+    confidence: 'official',
+  }]);
+  const matches = searchUpcomingCatalogEvents({
+    artist: 'itzy',
+    countryCode: 'TW',
+    startDateTime: '2027-01-01T00:00:00Z',
+    endDateTime: '2027-12-31T23:59:59Z',
+  });
+  assert.equal(matches.some((event) => event.providerEventId === 'stored-itzy-taipei'), true);
+});

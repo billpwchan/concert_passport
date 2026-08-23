@@ -2,11 +2,11 @@ import type { MessageKey } from '../types.ts';
 
 export const zhTW = {
   'brand.name': 'Concert Passport',
-  'brand.product': 'K-pop 演出，一站管理',
-  'nav.today': '今日',
-  'nav.atlas': '地圖',
-  'nav.plans': '計畫',
-  'nav.passport': '護照',
+  'brand.product': '現場，從期待到回憶',
+  'nav.today': '發現',
+  'nav.atlas': '找演出',
+  'nav.plans': '已收藏',
+  'nav.passport': 'Passport',
   'nav.sources': '資料來源',
   'nav.primary': '主導覽',
   'account.signIn': '帳戶',

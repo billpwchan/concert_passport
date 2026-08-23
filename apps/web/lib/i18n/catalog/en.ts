@@ -1,9 +1,9 @@
 export const en = {
   'brand.name': 'Concert Passport',
-  'brand.product': 'K-pop shows, in one place',
-  'nav.today': 'Today',
-  'nav.atlas': 'Atlas',
-  'nav.plans': 'Plans',
+  'brand.product': 'From anticipation to memory',
+  'nav.today': 'Discover',
+  'nav.atlas': 'Find shows',
+  'nav.plans': 'Saved',
   'nav.passport': 'Passport',
   'nav.sources': 'Sources',
   'nav.primary': 'Primary navigation',

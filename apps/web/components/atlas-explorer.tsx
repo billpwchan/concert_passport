@@ -83,8 +83,11 @@ export function AtlasExplorer({
   const searchParams = useSearchParams();
   const { dateLocale, t } = usePreferences();
   const [mode, setMode] = useState<'artist' | 'trip'>(() => searchParams.get('mode') === 'trip' ? 'trip' : 'artist');
-  const [market, setMarket] = useState<'ALL' | MarketCode>('ALL');
-  const [artist, setArtist] = useState('');
+  const [market, setMarket] = useState<'ALL' | MarketCode>(() => {
+    const requested = searchParams.get('market');
+    return MARKET_OPTIONS.includes(requested as 'ALL' | MarketCode) ? requested as 'ALL' | MarketCode : 'ALL';
+  });
+  const [artist, setArtist] = useState(() => searchParams.get('artist')?.slice(0, 100) ?? '');
   const [startDate, setStartDate] = useState(() => windowStartsAt.slice(0, 10));
   const [endDate, setEndDate] = useState(() => new Date(
     new Date(windowStartsAt).getTime() + 365 * 86_400_000,

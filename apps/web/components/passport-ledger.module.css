@@ -1,0 +1,100 @@
+.passport {
+  --black: #070709;
+  --paper: #f3f2ed;
+  --coral: #ff315f;
+  min-height: calc(100vh - 68px);
+  overflow: hidden;
+  background: var(--black);
+  color: var(--paper);
+  font-family: Arial, "Helvetica Neue", var(--font-ui), sans-serif;
+}
+
+.hero { position: relative; min-height: 720px; padding: clamp(80px, 10vw, 150px) clamp(20px, 5vw, 78px) 80px; overflow: hidden; isolation: isolate; }
+.hero::before { position: absolute; z-index: -2; inset: 0; background: linear-gradient(90deg, rgba(255,255,255,.045) 1px, transparent 1px) 0 0 / 12.5vw 100%, radial-gradient(circle at 78% 55%, rgba(103,67,255,.22), transparent 32%); content: ""; }
+.hero::after { position: absolute; z-index: -1; right: -18vw; bottom: -27vw; width: 72vw; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, rgba(255,49,95,.4), transparent 67%); filter: blur(22px); content: ""; }
+.eyebrow { color: #c9fbff; font-size: 9px; font-weight: 850; letter-spacing: .18em; }
+.hero h1 { max-width: 1000px; margin: 18px 0 0 -.06em; font-size: clamp(74px, 13vw, 210px); font-weight: 950; letter-spacing: -.105em; line-height: .75; }
+.owner { margin-top: 28px; color: rgba(255,255,255,.47); font-size: 10px; font-weight: 750; letter-spacing: .12em; }
+
+.stats { position: absolute; right: clamp(20px, 5vw, 78px); bottom: 65px; left: clamp(20px, 5vw, 78px); display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid rgba(255,255,255,.3); border-bottom: 1px solid rgba(255,255,255,.13); }
+.stats > div { min-height: 105px; padding: 20px 20px 16px 0; border-right: 1px solid rgba(255,255,255,.13); }
+.stats > div:not(:first-child) { padding-left: 20px; }
+.stats > div:last-child { border-right: 0; }
+.stats dt { color: rgba(255,255,255,.38); font-size: 8px; font-weight: 800; letter-spacing: .12em; }
+.stats dd { margin-top: 10px; font-size: clamp(29px, 4vw, 55px); font-weight: 900; letter-spacing: -.065em; }
+.stats small { color: rgba(255,255,255,.35); font-size: 8px; letter-spacing: .08em; }
+
+.archive { padding: clamp(90px, 10vw, 150px) clamp(20px, 5vw, 78px); background: var(--paper); color: #09090c; }
+.archiveHead { display: flex; justify-content: space-between; gap: 40px; align-items: end; padding-bottom: 19px; border-bottom: 1px solid #09090c; }
+.archiveHead h2 { margin-top: 8px; font-size: clamp(35px, 5vw, 72px); font-weight: 900; letter-spacing: -.07em; }
+.archiveHead span,
+.archiveHead a { color: #ff315f; font-size: 8px; font-weight: 850; letter-spacing: .14em; }
+.archiveHead a { padding-bottom: 5px; border-bottom: 1px solid currentColor; }
+
+.stampGrid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 16px; margin-top: 24px; }
+.stampCard { position: relative; grid-column: span 4; min-height: 470px; overflow: hidden; padding: 22px; background: #101014; color: #fff; isolation: isolate; }
+.stampCard:nth-child(4n + 1) { grid-column: span 5; }
+.stampCard:nth-child(4n + 2) { grid-column: span 3; }
+.stampCard::before { position: absolute; z-index: -2; inset: 0; background: radial-gradient(circle at 70% 28%, color-mix(in srgb, var(--stamp) 78%, transparent), transparent 38%), linear-gradient(140deg, transparent 35%, color-mix(in srgb, var(--stamp) 45%, #17171b)); content: ""; }
+.stampCard::after { position: absolute; z-index: -1; inset: 0; background: linear-gradient(90deg, rgba(255,255,255,.06) 1px, transparent 1px) 0 0 / 25% 100%, linear-gradient(0deg, rgba(3,3,5,.8), transparent 65%); content: ""; }
+.stampTop { display: flex; justify-content: space-between; font-size: 7px; font-weight: 850; letter-spacing: .14em; }
+.stampSeal { position: absolute; top: 25%; right: 12%; display: grid; width: 112px; aspect-ratio: 1; place-items: center; border: 2px solid var(--stamp); border-radius: 50%; color: var(--stamp); font-size: 15px; font-weight: 900; transform: rotate(11deg); }
+.stampSeal::before { position: absolute; inset: 8px; border: 1px dashed currentColor; border-radius: 50%; content: ""; }
+.stampArtist { position: absolute; right: 20px; bottom: 92px; left: 20px; font-size: clamp(38px, 5vw, 78px); font-weight: 950; letter-spacing: -.085em; line-height: .76; }
+.stampEvent { position: absolute; right: 22px; bottom: 54px; left: 22px; overflow: hidden; color: rgba(255,255,255,.62); font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.stampFoot { position: absolute; right: 22px; bottom: 20px; left: 22px; display: flex; justify-content: space-between; font-size: 7px; font-weight: 800; letter-spacing: .1em; }
+
+.empty { display: grid; grid-template-columns: minmax(0, .75fr) minmax(360px, 1.25fr); min-height: 560px; margin-top: 24px; background: #0c0c10; color: #fff; }
+.emptyCopy { display: flex; flex-direction: column; justify-content: center; padding: clamp(38px, 6vw, 90px); }
+.emptyCopy span { color: #c9fbff; font-size: 8px; font-weight: 850; letter-spacing: .16em; }
+.emptyCopy h3 { margin-top: 14px; font-size: clamp(52px, 7vw, 102px); font-weight: 950; letter-spacing: -.09em; line-height: .78; }
+.emptyCopy p { max-width: 340px; margin-top: 25px; color: rgba(255,255,255,.48); font-size: 11px; line-height: 1.7; }
+.emptyVisual { position: relative; overflow: hidden; background: radial-gradient(circle at 52% 38%, rgba(100,67,255,.36), transparent 30%), radial-gradient(circle at 76% 70%, rgba(255,49,95,.46), transparent 38%); }
+.emptyVisual::before { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(255,255,255,.07) 1px, transparent 1px) 0 0 / 20% 100%; content: ""; }
+.blankStamp { position: absolute; top: 15%; right: 10%; width: 70%; aspect-ratio: 3 / 4; border: 1px solid rgba(255,255,255,.4); background: rgba(255,255,255,.035); box-shadow: 0 30px 90px rgba(0,0,0,.38); transform: rotate(4deg); }
+.blankStamp span { position: absolute; top: 6%; right: 7%; left: 7%; display: flex; justify-content: space-between; color: rgba(255,255,255,.45); font-size: 7px; font-weight: 850; letter-spacing: .13em; }
+.blankStamp strong { position: absolute; top: 22%; left: -5%; color: rgba(255,255,255,.92); font-size: clamp(130px, 17vw, 270px); font-weight: 950; letter-spacing: -.13em; line-height: .7; }
+.blankStamp small { position: absolute; right: 8%; bottom: 8%; color: #ff315f; font-size: 10px; font-weight: 850; letter-spacing: .16em; }
+
+.entry { display: grid; grid-template-columns: minmax(260px, .55fr) minmax(0, 1.45fr); gap: 8vw; padding: clamp(86px, 10vw, 150px) clamp(20px, 5vw, 78px); background: #0c0c10; color: #fff; }
+.entryIntro span { color: #ff315f; font-size: 8px; font-weight: 850; letter-spacing: .16em; }
+.entryIntro h2 { margin-top: 13px; font-size: clamp(45px, 6.2vw, 92px); font-weight: 900; letter-spacing: -.08em; line-height: .82; }
+.entryIntro p { max-width: 330px; margin-top: 22px; color: rgba(255,255,255,.45); font-size: 11px; line-height: 1.7; }
+.entry form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 25px 30px; }
+.entry label { display: grid; gap: 9px; }
+.entry label > span { color: rgba(255,255,255,.38); font-size: 8px; font-weight: 800; letter-spacing: .12em; }
+.entry input,
+.entry select { width: 100%; height: 48px; padding: 0; border: 0; border-bottom: 1px solid rgba(255,255,255,.27); outline: 0; background: transparent; color: #fff; font: inherit; font-size: 13px; color-scheme: dark; }
+.entry input:focus,
+.entry select:focus { border-bottom-color: #c9fbff; }
+.full { grid-column: 1 / -1; }
+.entry button { width: max-content; height: 48px; padding: 0 23px; border: 0; border-radius: 999px; background: #f4f4ef; color: #09090c; font-size: 9px; font-weight: 850; letter-spacing: .06em; cursor: pointer; }
+.message { align-self: center; color: #ff859f; font-size: 9px; }
+
+@media (max-width: 860px) {
+  .stampCard,
+  .stampCard:nth-child(n) { grid-column: span 6; }
+  .empty { grid-template-columns: 1fr; }
+  .emptyVisual { min-height: 490px; }
+  .entry { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 620px) {
+  .hero { min-height: 650px; padding: 88px 18px 190px; }
+  .hero h1 { font-size: 24vw; }
+  .stats { right: 18px; bottom: 44px; left: 18px; grid-template-columns: repeat(2, 1fr); }
+  .stats > div { min-height: 74px; padding: 13px !important; border-bottom: 1px solid rgba(255,255,255,.13); }
+  .stats dd { margin-top: 4px; font-size: 27px; }
+  .archive { padding: 80px 18px; }
+  .archiveHead { display: grid; }
+  .stampGrid { grid-template-columns: 1fr; }
+  .stampCard,
+  .stampCard:nth-child(n) { grid-column: 1; min-height: 440px; }
+  .emptyCopy { padding: 55px 25px; }
+  .emptyVisual { min-height: 420px; }
+  .blankStamp { width: 78%; }
+  .entry { padding: 82px 18px 110px; }
+  .entry form { grid-template-columns: 1fr; }
+  .entry label,
+  .full { grid-column: 1; }
+}

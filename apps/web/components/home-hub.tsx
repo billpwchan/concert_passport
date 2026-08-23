@@ -1,160 +1,267 @@
 'use client';
 
-import Image from 'next/image';
 import Link from 'next/link';
+import { AnimatePresence, motion } from 'motion/react';
+import { useEffect, useMemo, useState } from 'react';
 import type { CanonicalEventRecord, SavedEventRecord } from '@/db/events';
-import { formatVenueTime } from '@/lib/domain/lifecycle';
-import { eventLinkActionKey, eventLinkMessageKey, primaryEventHref } from '@/lib/domain/event-link';
+import { toggleEditorialSavedShow, useEditorialSavedShows } from '@/lib/client/editorial-saves';
+import { primaryEventHref } from '@/lib/domain/event-link';
+import { editorialShows, editorialSources, type EditorialShow } from '@/lib/editorial/spotlights';
 import { usePreferences } from './preferences-provider';
+import styles from './home-hub.module.css';
+
+type DiscoveryShow = EditorialShow & { source: 'editorial' | 'catalog' };
+type MarketFilter = 'ALL' | string;
+
+const heroShows = [editorialShows[0], editorialShows[1], editorialShows[3], editorialShows[5]];
+const marketOrder = ['TW', 'HK', 'SG', 'JP', 'AU', 'TH', 'MY', 'PH', 'KR'];
+const fallbackPalettes = [
+  ['#695cff', '#ff315f'],
+  ['#00a6a6', '#c9fbff'],
+  ['#ff6d38', '#ffe16b'],
+  ['#a63fff', '#ff91c8'],
+  ['#0747a6', '#61dafb'],
+] as const;
+
+function artistPalette(artist: string) {
+  const hash = [...artist].reduce((sum, character) => sum + character.charCodeAt(0), 0);
+  return fallbackPalettes[hash % fallbackPalettes.length];
+}
+
+function catalogToShow(event: CanonicalEventRecord): DiscoveryShow {
+  const target = primaryEventHref(event);
+  const [accent, glow] = artistPalette(event.artist ?? event.name);
+  const date = new Intl.DateTimeFormat('en-GB', {
+    day: '2-digit', month: 'short', timeZone: event.timezone ?? 'UTC',
+  }).format(new Date(event.startsAt)).toUpperCase();
+  return {
+    id: event.id,
+    artist: event.artist ?? event.name,
+    tour: event.name,
+    city: event.city ?? event.countryCode ?? '—',
+    market: event.countryCode ?? '—',
+    venue: event.venue ?? '',
+    startsAt: event.startsAt,
+    dateLabel: date,
+    status: event.bestLinkRole === 'ticket' ? 'Official tickets' : 'Official event',
+    image: event.imageUrl ? `/api/v1/events/${encodeURIComponent(event.id)}/image` : '',
+    href: target.href,
+    external: target.external,
+    accent,
+    glow,
+    source: 'catalog',
+  };
+}
+
+function ShowLink({ show, children, className }: { show: Pick<DiscoveryShow, 'external' | 'href'>; children: React.ReactNode; className?: string }) {
+  return show.external
+    ? <a className={className} href={show.href} target="_blank" rel="noreferrer">{children}</a>
+    : <Link className={className} href={show.href}>{children}</Link>;
+}
 
 export function HomeHub({
   events,
   catalogEvents,
-  signedIn,
+  nowIso,
 }: {
   events: SavedEventRecord[];
   catalogEvents: CanonicalEventRecord[];
   signedIn: boolean;
+  nowIso: string;
 }) {
-  const { dateLocale, t } = usePreferences();
-  const nextSaved = events.find((event) => new Date(event.startsAt) >= new Date());
-  const next = nextSaved ?? catalogEvents.find((event) => new Date(event.startsAt) >= new Date());
-  const seenArtists = new Set(next ? [(next.artist ?? next.name).toLocaleLowerCase('en-US')] : []);
-  const schedule = catalogEvents.filter((event) => {
-    if (event.id === next?.id) return false;
-    const artistKey = (event.artist ?? event.name).toLocaleLowerCase('en-US');
-    if (seenArtists.has(artistKey)) return false;
-    seenArtists.add(artistKey);
-    return true;
-  }).slice(0, 6);
-  const supportingVisuals = schedule.filter((event) => Boolean(event.imageUrl)).slice(0, 2);
-  const nextTarget = next ? primaryEventHref(next) : undefined;
+  const { locale } = usePreferences();
+  const zh = locale.startsWith('zh');
+  const [market, setMarket] = useState<MarketFilter>('ALL');
+  const [heroIndex, setHeroIndex] = useState(0);
+  const [heroPaused, setHeroPaused] = useState(false);
+  const [savedCatalog, setSavedCatalog] = useState(() => new Set(events.map((event) => event.id)));
+  const savedEditorial = useEditorialSavedShows();
+  const spotlight = heroShows[heroIndex];
+  const spotlightCatalogId = catalogEvents.find((event) => (
+    (event.artist ?? event.name).toLowerCase() === spotlight.artist.toLowerCase()
+    && event.countryCode === spotlight.market
+    && event.startsAt.slice(0, 10) === spotlight.startsAt.slice(0, 10)
+  ))?.id;
+  const spotlightSaved = spotlightCatalogId
+    ? savedCatalog.has(spotlightCatalogId)
+    : savedEditorial.has(spotlight.id);
+  const now = Date.parse(nowIso);
+  const today = Date.parse(`${nowIso.slice(0, 10)}T00:00:00Z`);
+  const showDay = Date.parse(`${spotlight.startsAt.slice(0, 10)}T00:00:00Z`);
+  const daysToGo = Math.max(0, Math.round((showDay - today) / 86_400_000));
+  const nextSaved = events.find((event) => Date.parse(event.startsAt) >= now);
+
+  useEffect(() => {
+    if (heroPaused || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const interval = window.setInterval(
+      () => setHeroIndex((current) => (current + 1) % heroShows.length),
+      6500,
+    );
+    return () => window.clearInterval(interval);
+  }, [heroPaused]);
+
+  async function saveSpotlight() {
+    if (spotlightSaved) return;
+    if (!spotlightCatalogId) {
+      toggleEditorialSavedShow(spotlight.id);
+      return;
+    }
+    const response = await fetch('/api/v1/plans', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ eventId: spotlightCatalogId }),
+    });
+    if (response.ok) {
+      setSavedCatalog((current) => new Set(current).add(spotlightCatalogId));
+    }
+  }
+
+  const allShows = useMemo<DiscoveryShow[]>(() => {
+    const current = now - 86_400_000;
+    const editorial = editorialShows
+      .filter((show) => Date.parse(show.startsAt) >= current)
+      .map((show) => ({ ...show, source: 'editorial' as const }));
+    const coveredArtistMarkets = new Set(editorial.map((show) => `${show.artist.toLowerCase()}|${show.market}`));
+    const catalogArtistMarkets = new Set<string>();
+    const catalog = catalogEvents
+      .filter((event) => {
+        const key = `${(event.artist ?? event.name).toLowerCase()}|${event.countryCode}`;
+        if (coveredArtistMarkets.has(key) || catalogArtistMarkets.has(key)) return false;
+        catalogArtistMarkets.add(key);
+        return true;
+      })
+      .map(catalogToShow);
+    return [...editorial, ...catalog].sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
+  }, [catalogEvents, now]);
+
+  const availableMarkets = useMemo(() => new Set(allShows.map((show) => show.market)), [allShows]);
+  const marketFilters = ['ALL', ...marketOrder.filter((item) => availableMarkets.has(item))];
+  const visibleShows = market === 'ALL' ? allShows.slice(0, 10) : allShows.filter((show) => show.market === market).slice(0, 10);
+
   return (
-    <div className="page-body home-hub">
-      {next ? (
-        <section className="next-show-hero">
-          <div className={`home-contact-sheet supporting-${supportingVisuals.length}`} aria-hidden="true">
-            <span className="contact-sheet-frame is-primary">
-              <Image
-                src={next.imageUrl ? `/api/v1/events/${encodeURIComponent(next.id)}/image` : '/visuals/arena-awaiting-v1.jpg'}
-                alt=""
-                fill
-                priority
-                unoptimized={Boolean(next.imageUrl)}
-                sizes="(max-width: 760px) 100vw, 70vw"
-              />
-            </span>
-            {supportingVisuals.map((event) => (
-              <span className="contact-sheet-frame is-supporting" key={event.id}>
-                <Image
-                  src={`/api/v1/events/${encodeURIComponent(event.id)}/image`}
-                  alt=""
-                  fill
-                  unoptimized
-                  sizes="(max-width: 760px) 1px, 28vw"
-                />
-                <i><strong>{event.artist ?? event.name}</strong><small>{event.city ?? event.countryCode}</small></i>
-              </span>
+    <div className={styles.home}>
+      <section className={styles.hero} onMouseEnter={() => setHeroPaused(true)} onMouseLeave={() => setHeroPaused(false)}>
+        <AnimatePresence initial={false} mode="sync">
+          <motion.div className={styles.heroMedia} key={spotlight.id} initial={{ opacity: 0, scale: 1.045, clipPath: 'inset(0 0 0 12%)' }} animate={{ opacity: 1, scale: 1, clipPath: 'inset(0 0 0 0%)' }} exit={{ opacity: 0, scale: 1.02 }} transition={{ duration: 1.05, ease: [0.16, 1, 0.3, 1] }}>
+            <div className={styles.heroImage} style={{ backgroundImage: `url("${spotlight.image}")` }} role="img" aria-label={`${spotlight.artist} ${spotlight.tour}`} />
+            <div className={styles.heroGhost} style={{ backgroundImage: `url("${spotlight.image}")` }} aria-hidden="true" />
+          </motion.div>
+        </AnimatePresence>
+        <div className={styles.heroGrid} aria-hidden="true" />
+        <div className={styles.heroGlow} aria-hidden="true" />
+
+        <div className={styles.heroCopy}>
+          <motion.div key={spotlight.id} initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: .16, duration: .72, ease: [0.16, 1, 0.3, 1] }}>
+            <span className={styles.heroMeta}><i />NEXT UP · {spotlight.city.toUpperCase()}</span>
+            <h1 className={styles.heroTitle}>{spotlight.artist}</h1>
+            <p className={styles.heroTour}>{spotlight.tour}</p>
+            <p className={styles.heroPlace}>{spotlight.dateLabel} · {spotlight.venue.toUpperCase()}</p>
+            <div className={styles.heroActions}>
+              <ShowLink className={styles.primaryAction} show={spotlight}>{zh ? (spotlight.external ? '查看场次' : '进入这场') : (spotlight.external ? 'View show' : 'Enter this show')}<span>↗</span></ShowLink>
+              <button className={`${styles.saveAction} ${spotlightSaved ? styles.saved : ''}`} type="button" onClick={() => void saveSpotlight()}>
+                {spotlightSaved ? (zh ? '已收藏 ✓' : 'Saved ✓') : (zh ? '收藏这场 ＋' : 'Save show ＋')}
+              </button>
+            </div>
+          </motion.div>
+        </div>
+
+        <motion.div className={styles.countdown} initial={{ opacity: 0, x: 18 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: .9 }}>
+          <span>SHOW IN</span><div><strong>{daysToGo}</strong><small>DAYS<br />TO GO</small></div>
+        </motion.div>
+
+        {nextSaved ? (
+          <Link className={styles.savedSignal} href="/plans">
+            <small>{zh ? '你收藏的下一场' : 'YOUR NEXT SAVED SHOW'}</small>
+            <strong>{nextSaved.artist ?? nextSaved.name}</strong>
+            <span>{nextSaved.city ?? nextSaved.venue} · {new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric' }).format(new Date(nextSaved.startsAt))}</span>
+          </Link>
+        ) : null}
+
+        <div className={styles.heroRail} aria-label={zh ? '焦点演出' : 'Featured shows'}>
+          {heroShows.map((show, index) => (
+            <button className={heroIndex === index ? styles.activeHero : ''} type="button" onClick={() => setHeroIndex(index)} aria-pressed={heroIndex === index} key={show.id}>
+              <span>0{index + 1}</span><strong>{show.artist}</strong><small>{show.city} · {show.dateLabel}</small>
+              {heroIndex === index ? <i className={`${styles.heroProgress} ${heroPaused ? styles.paused : ''}`} key={show.id} /> : null}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section className={styles.discover}>
+        <div className={styles.discoverLead}>
+          <div>
+            <span className={styles.sectionIndex}>01 / DISCOVER</span>
+            <h2>{zh ? <>下一场，<br />想见谁？</> : <>Who do you<br />want to see?</>}</h2>
+            <p>{zh ? '搜艺人、城市或下一次旅行的日期。所有时间均按演出当地时间显示。' : 'Search by artist, city or the dates of your next trip. Every time follows the venue.'}</p>
+          </div>
+          <div>
+            <form className={styles.searchForm} action="/atlas" method="get">
+              <input type="hidden" name="mode" value="artist" />
+              <input name="artist" aria-label={zh ? '搜索艺人' : 'Search artists'} placeholder={zh ? '输入艺人名称' : 'Search an artist'} autoComplete="off" />
+              <button type="submit" aria-label={zh ? '搜索' : 'Search'}>↗</button>
+            </form>
+            <div className={styles.quickSearches}>
+              {['ITZY', 'IVE', 'BABYMONSTER', 'BTS'].map((artist) => <Link href={`/atlas?mode=artist&artist=${encodeURIComponent(artist)}`} key={artist}>{artist}</Link>)}
+            </div>
+          </div>
+        </div>
+
+        <div className={styles.calendarHead}>
+          <div><span className={styles.sectionIndex}>02 / UPCOMING</span><h3>{zh ? '已经公布的现场' : 'Shows on the calendar'}</h3></div>
+          <div className={styles.marketFilters} aria-label={zh ? '地区' : 'Market'}>
+            {marketFilters.map((item) => (
+              <button className={market === item ? styles.activeMarket : ''} type="button" onClick={() => setMarket(item)} aria-pressed={market === item} key={item}>
+                {item === 'ALL' ? (zh ? '全部' : 'ALL') : item}
+              </button>
             ))}
           </div>
-          <span className="home-hero-scrim" aria-hidden="true" />
-          <div className="home-hero-content">
-            <span className="section-label">{t(nextSaved ? 'home.nextShow' : 'home.upcomingAsia')}</span>
-            <p>{next.city ?? next.venue ?? next.countryCode} · {formatVenueTime(next.startsAt, next.timezone ?? 'UTC', dateLocale)}</p>
-            <h1>{next.artist ?? next.name}</h1>
-            <h2>{next.name}</h2>
-            <div className="home-hero-actions">
-              {nextTarget?.external ? (
-                <a className="button-primary" href={nextTarget.href} target="_blank" rel="noreferrer">{t(eventLinkActionKey(next.bestLinkRole))} ↗</a>
-              ) : (
-                <Link className="button-primary" href={nextTarget?.href ?? '/atlas'}>{t('links.openListing')} →</Link>
-              )}
-              <Link className="button-secondary" href={nextSaved ? '/plans' : '/atlas'}>{t(nextSaved ? 'home.allSavedShows' : 'home.findShow')}</Link>
-            </div>
-          </div>
-          <div className="home-ticket-index" aria-hidden="true">
-            <span>CP / {next.countryCode ?? 'APAC'}</span>
-            <strong>{new Intl.DateTimeFormat('en-GB', {
-              day: '2-digit', month: '2-digit', year: 'numeric', timeZone: next.timezone ?? 'UTC',
-            }).format(new Date(next.startsAt))}</strong>
-          </div>
-          {next.imageUrl && next.imageSourceUrl ? (
-            <a className="media-credit" href={next.imageSourceUrl} target="_blank" rel="noreferrer">
-              {next.imageAttribution ?? 'Image · Ticketmaster'} ↗
-            </a>
-          ) : null}
-        </section>
-      ) : (
-        <section className="welcome-hero">
-          <Image className="home-hero-image" src="/visuals/arena-awaiting-v1.jpg" alt="" fill priority sizes="(max-width: 760px) 100vw, 1440px" />
-          <span className="home-hero-scrim" aria-hidden="true" />
-          <div className="home-hero-content">
-            <span className="section-label">{t('home.startEyebrow')}</span>
-            <h1>{t('home.startTitle')}</h1>
-            <p>{t('home.startDescription')}</p>
-            <div className="home-hero-actions">
-              <Link className="button-primary" href="/atlas">{t('home.findShow')}</Link>
-              {!signedIn ? <Link className="button-secondary" href="/account">{t('home.createAccount')}</Link> : null}
-            </div>
-          </div>
-        </section>
-      )}
-      <section className="home-schedule">
-        <header className="home-schedule-head">
-          <div>
-            <span className="section-label">{t('home.scheduleEyebrow')}</span>
-            <h2>{t('home.scheduleTitle')}</h2>
-          </div>
-          <p>{t('home.scheduleDescription')}</p>
-        </header>
-        <div className="home-show-list" aria-label={t('home.scheduleTitle')}>
-          {schedule.map((event) => {
-            const target = primaryEventHref(event);
-            const localDate = new Intl.DateTimeFormat(dateLocale, {
-              day: '2-digit', month: 'short', timeZone: event.timezone ?? 'UTC',
-            }).formatToParts(new Date(event.startsAt));
-            const day = localDate.find((part) => part.type === 'day')?.value ?? '—';
-            const month = localDate.find((part) => part.type === 'month')?.value ?? '';
-            const content = (
-              <>
-                <span className={`showreel-image${event.imageUrl ? ' has-image' : ''}`}>
-                  {event.imageUrl ? (
-                    <Image
-                      src={`/api/v1/events/${encodeURIComponent(event.id)}/image`}
-                      alt=""
-                      fill
-                      unoptimized
-                      sizes="(max-width: 760px) 76vw, 24vw"
-                    />
-                  ) : null}
-                  <time><strong>{day}</strong><small>{month}</small></time>
-                  <i aria-hidden="true">{target.external ? '↗' : '→'}</i>
-                </span>
-                <span className="showreel-copy">
-                  <small>{event.city ?? event.venue ?? event.countryCode ?? '—'} · {formatVenueTime(event.startsAt, event.timezone ?? 'UTC', dateLocale)}</small>
-                  <strong>{event.artist ?? event.name}</strong>
-                  <span>{event.name}</span>
-                  <em>{t(eventLinkMessageKey(event.bestLinkRole))}</em>
-                </span>
-              </>
-            );
-            return target.external ? (
-              <a href={target.href} target="_blank" rel="noreferrer" key={event.id}>{content}</a>
-            ) : (
-              <Link href={target.href} key={event.id}>{content}</Link>
-            );
-          })}
-          {!schedule.length ? <p className="home-schedule-empty">{t('home.scheduleEmpty')}</p> : null}
         </div>
-        <footer className="home-schedule-actions">
-          <p>{t('home.scheduleActionBody')}</p>
-          <div>
-            <Link className="button-primary" href="/atlas?mode=artist">{t('home.searchAll')}</Link>
-            <Link className="button-secondary" href="/atlas?mode=trip">{t('home.planTrip')}</Link>
-            <Link className="button-quiet" href="/passport">{t('home.openPassport')} →</Link>
-          </div>
-        </footer>
+
+        <motion.div className={styles.showGrid} layout>
+          {visibleShows.map((show, index) => (
+            <motion.article className={styles.showCard} style={{ '--card-accent': show.accent } as React.CSSProperties} layout initial={{ opacity: 0, y: 36 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: .15 }} transition={{ delay: Math.min(index * .06, .24), duration: .65, ease: [0.16, 1, 0.3, 1] }} key={show.id}>
+              <ShowLink className={styles.cardLink} show={show}>
+                <div className={styles.cardVisual}>
+                  {show.image
+                    ? <div className={styles.cardImage} style={{ backgroundImage: `url("${show.image}")` }} role="img" aria-label={`${show.artist} ${show.tour}`} />
+                    : <div className={styles.cardFallback} style={{ '--fallback-a': show.accent, '--fallback-b': show.glow } as React.CSSProperties} role="img" aria-label={show.artist}><span>{show.artist}</span><i>{show.market} · {show.dateLabel}</i></div>}
+                  {show.albumImage ? <div className={styles.albumTile} style={{ backgroundImage: `url("${show.albumImage}")` }} aria-hidden="true" /> : null}
+                  <span className={styles.cardStatus}>{show.status.toUpperCase()}</span>
+                  <time className={styles.cardDate}>{show.dateLabel} · {new Date(show.startsAt).getUTCFullYear()}</time>
+                </div>
+                <div className={styles.cardCopy}>
+                  <span><strong>{show.artist}</strong><small>{show.city} · {show.venue}</small></span>
+                  <i aria-hidden="true">{show.external ? '↗' : '→'}</i>
+                </div>
+              </ShowLink>
+            </motion.article>
+          ))}
+          {!visibleShows.length ? <p className={styles.empty}>{zh ? '这个地区暂时没有已公布场次。' : 'No published dates in this market yet.'}</p> : null}
+        </motion.div>
       </section>
+
+      <section className={styles.passportTeaser}>
+        <div className={styles.passportCopy}>
+          <span className={styles.sectionIndex}>03 / PASSPORT</span>
+          <h2>KEEP<br />THE NIGHT.</h2>
+          <p>{zh ? '看过的艺人、去过的城市和你留下的照片，组成自己的现场档案。' : 'Artists, cities and the photos you kept — one live archive that is yours.'}</p>
+          <Link href="/passport">{zh ? '打开我的 Passport' : 'Open my Passport'}<span>↗</span></Link>
+        </div>
+        <div className={styles.passportVisual} aria-hidden="true">
+          <div className={styles.passportOrb} />
+          <div className={styles.passportPoster} style={{ backgroundImage: `url("${spotlight.image}")` }}>
+            <div className={styles.posterTop}><span>CONCERT PASSPORT</span><span>CP—TPE</span></div>
+            <div className={styles.posterTitle}><small>MY NEXT SHOW</small>ITZY</div>
+            <div className={styles.posterDate}><strong>05</strong><span>SEP<br />2026</span></div>
+            <div className={styles.posterFoot}><span>TAIPEI ARENA</span><span>25.0514° N / 121.5497° E</span></div>
+          </div>
+        </div>
+      </section>
+
+      <footer className={styles.sourceLine}>
+        <strong>OFFICIAL EVENT SOURCES</strong>
+        {editorialSources.map((source) => <a href={source.href} target="_blank" rel="noreferrer" key={source.label}>{source.label} ↗</a>)}
+      </footer>
     </div>
   );
 }

@@ -13,8 +13,8 @@ test('normalizes supported browser and persisted locale values', () => {
 
 test('keeps product terminology aligned across all three catalogs', () => {
   assert.equal(translate('en', 'nav.passport'), 'Passport');
-  assert.equal(translate('zh-CN', 'nav.passport'), '护照');
-  assert.equal(translate('zh-TW', 'nav.passport'), '護照');
+  assert.equal(translate('zh-CN', 'nav.passport'), 'Passport');
+  assert.equal(translate('zh-TW', 'nav.passport'), 'Passport');
 
   assert.equal(translate('en', 'milestone.registration.title'), 'Complete presale registration');
   assert.equal(translate('zh-CN', 'milestone.registration.title'), '完成预售报名');

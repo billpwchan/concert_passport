@@ -1,6 +1,10 @@
-import type { DiscoveredEvent } from '../lib/domain/types.ts';
+import type { DiscoveredEvent, DiscoveryQuery } from '../lib/domain/types.ts';
 import { getDb } from './index.ts';
-import { observeDiscoveredEventArtist, recordArtistEvidence } from './artists.ts';
+import {
+  canonicalCatalogArtistName,
+  observeDiscoveredEventArtist,
+  recordArtistEvidence,
+} from './artists.ts';
 import { upsertProfile } from './repository.ts';
 
 export type CanonicalEventRecord = DiscoveredEvent & {
@@ -502,6 +506,67 @@ export function getUpcomingCatalogEvents(limit = 240, now = new Date()): Canonic
     LIMIT ?
   `).all(now.toISOString(), limit) as unknown as CanonicalEventRecord[];
   return rows.map(hydrateEventRecord);
+}
+
+export function searchUpcomingCatalogEvents(
+  query: DiscoveryQuery,
+  limit = 160,
+): CanonicalEventRecord[] {
+  const conditions = ['datetime(e.starts_at) >= datetime(?)'];
+  const parameters: Array<string | number> = [query.startDateTime ?? new Date().toISOString()];
+  if (query.endDateTime) {
+    conditions.push('datetime(e.starts_at) <= datetime(?)');
+    parameters.push(query.endDateTime);
+  }
+  if (query.countryCode) {
+    conditions.push('e.country_code = ?');
+    parameters.push(query.countryCode);
+  }
+  if (query.city) {
+    conditions.push("lower(COALESCE(e.city, '')) LIKE lower(?)");
+    parameters.push(`%${query.city}%`);
+  }
+  if (query.artist) {
+    const canonicalArtist = canonicalCatalogArtistName(query.artist) ?? query.artist;
+    conditions.push("(lower(COALESCE(e.artist, '')) = lower(?) OR lower(e.name) LIKE lower(?))");
+    parameters.push(canonicalArtist, `%${query.artist}%`);
+  }
+  parameters.push(limit);
+  const rows = getDb().prepare(`
+    SELECT e.id, e.provider, e.provider_event_id AS providerEventId, e.name, e.artist,
+      e.starts_at AS startsAt, e.timezone, e.venue, e.city, e.country_code AS countryCode,
+      e.latitude, e.longitude, e.official_url AS officialUrl, e.confidence,
+      e.best_link_url AS bestLinkUrl, e.best_link_role AS bestLinkRole,
+      e.best_link_source AS bestLinkSource, e.best_link_score AS bestLinkScore,
+      e.best_link_verified_at AS bestLinkVerifiedAt,
+      COALESCE(e.image_url, m.image_url) AS imageUrl,
+      COALESCE(e.image_width, m.image_width) AS imageWidth,
+      COALESCE(e.image_height, m.image_height) AS imageHeight,
+      COALESCE(e.image_attribution, m.image_attribution) AS imageAttribution,
+      COALESCE(e.image_source_url, m.source_url) AS imageSourceUrl,
+      COALESCE(e.image_fallback, m.is_fallback) AS imageFallback
+    FROM canonical_events e
+    LEFT JOIN artist_media m ON m.normalized_name = lower(trim(e.artist))
+    WHERE ${conditions.join(' AND ')}
+    ORDER BY datetime(e.starts_at) ASC, e.data_authority_score DESC
+    LIMIT ?
+  `).all(...parameters) as unknown as CanonicalEventRecord[];
+  return rows.map(hydrateEventRecord);
+}
+
+export function getUpcomingArtistsMissingMedia(limit = 12): string[] {
+  const rows = getDb().prepare(`
+    SELECT e.artist
+    FROM canonical_events e
+    LEFT JOIN artist_media m ON m.normalized_name = lower(trim(e.artist))
+    WHERE datetime(e.starts_at) >= datetime('now')
+      AND e.artist IS NOT NULL AND trim(e.artist) <> ''
+      AND e.image_url IS NULL AND m.image_url IS NULL
+    GROUP BY lower(trim(e.artist))
+    ORDER BY MIN(datetime(e.starts_at)) ASC
+    LIMIT ?
+  `).all(limit) as Array<{ artist: string }>;
+  return rows.map((row) => row.artist);
 }
 
 export async function followArtist(input: {
