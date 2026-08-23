@@ -8,6 +8,7 @@ Concert Passport does not equate a source directory with live ingestion. The run
 | --- | --- | --- |
 | Artist identity graph | MusicBrainz and Wikidata scheduled imports | names, aliases, type, origin and activity evidence only |
 | Licensed event discovery | Ticketmaster Discovery and PredictHQ | dated event candidates and provider metadata |
+| Official tour discovery | Live Nation artist calendars | complete structured tour dates and promoter event links when regional APIs omit a show |
 | Official ticket/promoter destinations | market-specific allowlisted registry | exact handoff destination and event-level corroboration |
 | Automatic web discovery | private SearXNG plus deterministic inspection | candidate discovery only; never grants authority by itself |
 

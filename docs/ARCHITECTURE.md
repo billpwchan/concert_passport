@@ -35,7 +35,7 @@ The schema is still bootstrapped in application code. Versioned, reversible migr
 
 ## Source boundary
 
-The adapter interface returns normalized `DiscoveredEvent` values and independent health states. Ticketmaster and PredictHQ run independently through `Promise.allSettled`; one provider failure does not discard the other. An unavailable adapter returns an empty result; it never substitutes sample data. Public search input is constrained, rate-limited, cached for ten minutes, and protected by a Ticketmaster daily request budget. Consumer views translate connector state into neutral availability language and never expose credentials.
+The adapter interface returns normalized `DiscoveredEvent` values and independent health states. Ticketmaster, Live Nation official artist calendars, and PredictHQ run independently through `Promise.allSettled`; one provider failure does not discard the others. Artist-only Ticketmaster searches fan out across its primary APAC markets under the same daily request budget, while Live Nation calendar pages contribute every structured APAC date on a matched artist page. An unavailable adapter returns an empty result; it never substitutes sample data. Public search input is constrained, rate-limited, and cached for ten minutes. Consumer views translate connector state into neutral availability language and never expose credentials.
 
 Discovery upserts provider records into `canonical_events`. Exact Ticketmaster event links are distinguished from PredictHQ data-only records; the latter open an internal event page with an explicit pending-link state. Saved plans reference the canonical record so refreshes can update an existing item instead of creating a second hardcoded copy.
 

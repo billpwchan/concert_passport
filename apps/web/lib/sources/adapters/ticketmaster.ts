@@ -42,6 +42,8 @@ type TicketmasterResponse = {
   _embedded?: { events?: TicketmasterEvent[] };
 };
 
+const ARTIST_FANOUT_MARKETS = ['SG', 'HK', 'AU'] as const;
+
 function normalizeAttractionText(value: string): string {
   return value
     .normalize('NFKC')
@@ -82,22 +84,30 @@ export const ticketmasterAdapter: EventSourceAdapter = {
   },
   async discover(query: DiscoveryQuery): Promise<DiscoveredEvent[]> {
     if (!ticketmasterConfigured()) return [];
-    // Discovery accepts one country code. Region-wide searches are served by
-    // PredictHQ; selecting a market adds Ticketmaster's primary listings.
-    if (!query.countryCode && !query.city) return [];
-    const params = new URLSearchParams({
-      classificationName: 'music',
-      size: '50',
-      sort: 'date,asc',
-    });
-    if (query.artist) params.set('keyword', query.artist);
-    if (query.city) params.set('city', query.city);
-    if (query.countryCode) params.set('countryCode', query.countryCode);
-    if (query.startDateTime) params.set('startDateTime', query.startDateTime);
-    if (query.endDateTime) params.set('endDateTime', query.endDateTime);
-
-    const data = await ticketmasterRequest<TicketmasterResponse>('/discovery/v2/events.json', params);
-    return (data?._embedded?.events ?? []).map((event) => {
+    const markets = query.countryCode
+      ? [query.countryCode]
+      : query.artist && !query.city
+        ? [...ARTIST_FANOUT_MARKETS]
+        : [undefined];
+    const responses = await Promise.allSettled(markets.map(async (market) => {
+      const params = new URLSearchParams({
+        classificationName: 'music',
+        size: '50',
+        sort: 'date,asc',
+      });
+      if (query.artist) params.set('keyword', query.artist);
+      if (query.city) params.set('city', query.city);
+      if (market) params.set('countryCode', market);
+      if (query.startDateTime) params.set('startDateTime', query.startDateTime);
+      if (query.endDateTime) params.set('endDateTime', query.endDateTime);
+      return ticketmasterRequest<TicketmasterResponse>('/discovery/v2/events.json', params);
+    }));
+    const fulfilled = responses.filter((result): result is PromiseFulfilledResult<TicketmasterResponse | undefined> => (
+      result.status === 'fulfilled'
+    ));
+    if (!fulfilled.length && responses[0]?.status === 'rejected') throw responses[0].reason;
+    const providerEvents = fulfilled.flatMap((result) => result.value?._embedded?.events ?? []);
+    return [...new Map(providerEvents.map((event) => [event.id, event])).values()].map((event) => {
       const venue = event._embedded?.venues?.[0];
       const attraction = selectNamedAttraction(event);
       const image = selectTicketmasterImage(event.images)

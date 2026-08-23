@@ -167,7 +167,7 @@ export function upsertDiscoveredEvents(events: DiscoveredEvent[]): DiscoveredEve
       (id, event_id, source_id, source_event_id, candidate_url, canonical_url,
        link_role, authority, validation_state, match_score, evidence_json,
        retry_count, next_check_at, first_seen_at, last_checked_at, last_verified_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, 'seller', 'verified', ?, ?, 0, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'verified', ?, ?, 0, ?, ?, ?, ?, ?)
     ON CONFLICT(event_id, canonical_url) DO UPDATE SET
       source_id = excluded.source_id,
       source_event_id = excluded.source_event_id,
@@ -243,9 +243,13 @@ export function upsertDiscoveredEvents(events: DiscoveredEvent[]): DiscoveredEve
         now, now, now,
       );
       if (event.bestLinkUrl && event.bestLinkRole && event.bestLinkSource) {
+        const linkAuthority = event.bestLinkRole === 'ticket'
+          ? 'seller'
+          : event.bestLinkRole === 'event' ? 'promoter' : 'artist';
         officialLinkStatement.run(
           crypto.randomUUID(), id, event.bestLinkSource, event.providerEventId,
-          event.bestLinkUrl, event.bestLinkUrl, event.bestLinkRole, event.bestLinkScore ?? 100,
+          event.bestLinkUrl, event.bestLinkUrl, event.bestLinkRole, linkAuthority,
+          event.bestLinkScore ?? 100,
           JSON.stringify({ discoveredBy: event.provider, reasons: ['provider_official_url'], conflicts: [] }),
           now + 12 * 60 * 60_000, now, now, now, now,
         );

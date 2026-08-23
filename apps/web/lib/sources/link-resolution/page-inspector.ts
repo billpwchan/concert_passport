@@ -33,7 +33,7 @@ function eventNodes(value: unknown, output: Array<Record<string, unknown>>): voi
   if (!value || typeof value !== 'object') return;
   const record = value as Record<string, unknown>;
   const types = Array.isArray(record['@type']) ? record['@type'] : [record['@type']];
-  if (types.some((type) => typeof type === 'string' && type.toLowerCase() === 'event')) output.push(record);
+  if (types.some((type) => typeof type === 'string' && type.toLowerCase().endsWith('event'))) output.push(record);
   if (record['@graph']) eventNodes(record['@graph'], output);
 }
 

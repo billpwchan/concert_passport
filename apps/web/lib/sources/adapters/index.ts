@@ -8,10 +8,11 @@ import { isAmbiguousArtistName } from '@/lib/domain/ambiguous-artist-names';
 import { APAC_COUNTRY_CODES } from '@/lib/sources/query';
 import { predictHqAdapter } from './predicthq';
 import { ticketmasterAdapter } from './ticketmaster';
+import { liveNationAdapter } from './livenation';
 import { matchesPredictHqArtistQuery } from './predicthq-matcher';
 import { resolveExactKoreanArtistIdentity } from '../artists';
 
-export const eventSourceAdapters = [ticketmasterAdapter, predictHqAdapter];
+export const eventSourceAdapters = [ticketmasterAdapter, liveNationAdapter, predictHqAdapter];
 
 export async function discoverAcrossSources(
   query: DiscoveryQuery,
