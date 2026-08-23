@@ -70,8 +70,13 @@ function isSameCrossProviderEvent(existing: ExistingEventSnapshot, incoming: Dis
   const sameCityAndName = Boolean(incoming.city && existing.city
     && normalizedMergeField(incoming.city) === normalizedMergeField(existing.city)
     && normalizedMergeField(incoming.name) === normalizedMergeField(existing.name));
-  const sameName = normalizedMergeField(incoming.name) === normalizedMergeField(existing.name);
-  return sameInstant || (timeDifference <= 4 * 60 * 60_000 && sameName && (sameVenue || sameCityAndName));
+  const existingName = normalizedMergeField(existing.name);
+  const incomingName = normalizedMergeField(incoming.name);
+  const compatibleName = existingName === incomingName
+    || (Math.min(existingName.length, incomingName.length) >= 4
+      && (existingName.includes(incomingName) || incomingName.includes(existingName)));
+  return sameInstant
+    || (timeDifference <= 4 * 60 * 60_000 && compatibleName && (sameVenue || sameCityAndName));
 }
 
 function reconcileUpcomingCrossProviderEvents(
@@ -107,7 +112,7 @@ function reconcileUpcomingCrossProviderEvents(
     const winners: ExistingEventSnapshot[] = [];
     for (const candidate of group) {
       const winner = winners.find((existing) => (
-        existing.provider !== candidate.provider
+        existing.id !== candidate.id
         && isSameCrossProviderEvent(existing, candidate as unknown as DiscoveredEvent)
       ));
       if (!winner) {

@@ -8,7 +8,7 @@ This repository contains a working early-access platform rather than a concept-o
 - English, Simplified Chinese, Traditional Chinese, Japanese, and Korean content systems plus adaptive light/dark appearances on Web;
 - first-party member accounts, revocable secure sessions, anonymous-state migration, and durable SQLite state;
 - canonical events, saved shows, followed artists/markets, and an isolated scheduled refresh worker;
-- live Ticketmaster Discovery and PredictHQ aggregation with validation, caching, and quota protection;
+- live Ticketmaster Discovery and PredictHQ aggregation, plus exact-date verified official calendars, with validation, caching, and quota protection;
 - a curated official-source registry across 12 Asia-Pacific markets;
 - a native SwiftUI + MapKit iOS app and independently tested Swift lifecycle core;
 - product research, design direction, commercial model, source policy, and red-team gates.

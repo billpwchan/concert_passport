@@ -166,6 +166,34 @@ test('automatically reconciles legacy duplicates after a provider corrects its t
   `).get() as { count: number }).count >= 1, true);
 });
 
+test('reconciles title variants at the same venue and exact same-provider duplicates', async () => {
+  const { getDb } = await import('../db/index.ts');
+  const { upsertDiscoveredEvents } = await import('../db/events.ts');
+  const common = {
+    artist: 'ITZY', timezone: 'Asia/Singapore', countryCode: 'SG',
+    venue: 'Singapore Indoor Stadium', city: 'Singapore',
+  };
+  upsertDiscoveredEvents([{
+    ...common, provider: 'ticketmaster-discovery', providerEventId: 'tm-itzy-title-variant',
+    name: 'ITZY', startsAt: '2026-10-03T10:00:00Z',
+    officialUrl: 'https://ticketmaster.sg/itzy-title', confidence: 'official',
+  }]);
+  upsertDiscoveredEvents([{
+    ...common, provider: 'predicthq', providerEventId: 'phq-itzy-title-variant',
+    name: 'ITZY 3RD WORLD TOUR TUNNEL VISION IN SINGAPORE', startsAt: '2026-10-03T09:00:00Z',
+    officialUrl: '/events/phq-itzy-title', confidence: 'reported',
+  }]);
+  upsertDiscoveredEvents([{
+    ...common, provider: 'predicthq', providerEventId: 'phq-itzy-title-copy',
+    name: 'ITZY 3RD WORLD TOUR TUNNEL VISION IN SINGAPORE', startsAt: '2026-10-03T09:00:00Z',
+    officialUrl: '/events/phq-itzy-title-copy', confidence: 'reported',
+  }]);
+  assert.equal((getDb().prepare(`
+    SELECT COUNT(*) AS count FROM canonical_events WHERE artist = 'ITZY'
+      AND provider_event_id IN ('tm-itzy-title-variant', 'phq-itzy-title-variant', 'phq-itzy-title-copy')
+  `).get() as { count: number }).count, 1);
+});
+
 test('quarantines a media asset reused across different artist identities', async () => {
   const { getDb } = await import('../db/index.ts');
   const { getArtistMedia, upsertArtistMedia } = await import('../db/media.ts');

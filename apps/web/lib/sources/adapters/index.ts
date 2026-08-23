@@ -11,8 +11,9 @@ import { ticketmasterAdapter } from './ticketmaster';
 import { liveNationAdapter } from './livenation';
 import { matchesPredictHqArtistQuery } from './predicthq-matcher';
 import { resolveExactKoreanArtistIdentity } from '../artists';
+import { officialCalendarAdapter } from './official-calendar';
 
-export const eventSourceAdapters = [ticketmasterAdapter, liveNationAdapter, predictHqAdapter];
+export const eventSourceAdapters = [officialCalendarAdapter, ticketmasterAdapter, liveNationAdapter, predictHqAdapter];
 
 export async function discoverAcrossSources(
   query: DiscoveryQuery,
