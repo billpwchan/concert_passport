@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { ambiguousArtistNames } from '../lib/domain/ambiguous-artist-names.ts';
+import { runMigrations } from './migrations.ts';
 
 let database: DatabaseSync | undefined;
 
@@ -87,6 +87,22 @@ export function getDb(): DatabaseSync {
       longitude REAL,
       official_url TEXT NOT NULL,
       confidence TEXT NOT NULL,
+      lifecycle_status TEXT NOT NULL DEFAULT 'scheduled',
+      status_changed_at INTEGER,
+      image_url TEXT,
+      image_width INTEGER,
+      image_height INTEGER,
+      image_attribution TEXT,
+      image_source_url TEXT,
+      image_fallback INTEGER NOT NULL DEFAULT 0,
+      best_link_url TEXT,
+      best_link_role TEXT,
+      best_link_source TEXT,
+      best_link_score INTEGER,
+      best_link_verified_at INTEGER,
+      data_authority_score INTEGER NOT NULL DEFAULT 40,
+      data_source_id TEXT,
+      data_verified_at INTEGER,
       first_seen_at INTEGER NOT NULL,
       last_seen_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL,
@@ -104,6 +120,10 @@ export function getDb(): DatabaseSync {
       image_width INTEGER NOT NULL,
       image_height INTEGER NOT NULL,
       image_attribution TEXT,
+      creator TEXT,
+      license_name TEXT,
+      license_url TEXT,
+      usage_policy TEXT NOT NULL DEFAULT 'linked_preview',
       source_url TEXT NOT NULL,
       is_fallback INTEGER NOT NULL DEFAULT 0,
       first_seen_at INTEGER NOT NULL,
@@ -250,6 +270,7 @@ export function getDb(): DatabaseSync {
       source_event_id TEXT NOT NULL,
       url TEXT NOT NULL,
       confidence TEXT NOT NULL,
+      source_status TEXT NOT NULL DEFAULT 'scheduled',
       first_seen_at INTEGER NOT NULL,
       last_seen_at INTEGER NOT NULL,
       last_checked_at INTEGER NOT NULL,
@@ -380,84 +401,6 @@ export function getDb(): DatabaseSync {
     CREATE INDEX IF NOT EXISTS idx_connector_run_items_connector_date
       ON connector_run_items(connector_id, recorded_at DESC);
   `);
-  const canonicalEventColumns = new Set(
-    (database.prepare('PRAGMA table_info(canonical_events)').all() as Array<{ name: string }>)
-      .map((column) => column.name),
-  );
-  const mediaColumns = [
-    ['image_url', 'TEXT'],
-    ['image_width', 'INTEGER'],
-    ['image_height', 'INTEGER'],
-    ['image_attribution', 'TEXT'],
-    ['image_source_url', 'TEXT'],
-    ['image_fallback', 'INTEGER NOT NULL DEFAULT 0'],
-  ] as const;
-  for (const [name, definition] of mediaColumns) {
-    if (!canonicalEventColumns.has(name)) {
-      database.exec(`ALTER TABLE canonical_events ADD COLUMN ${name} ${definition}`);
-    }
-  }
-  const artistMediaColumns = new Set(
-    (database.prepare('PRAGMA table_info(artist_media)').all() as Array<{ name: string }>)
-      .map((column) => column.name),
-  );
-  const artistMediaRightsColumns = [
-    ['creator', 'TEXT'],
-    ['license_name', 'TEXT'],
-    ['license_url', 'TEXT'],
-    ['usage_policy', "TEXT NOT NULL DEFAULT 'linked_preview'"],
-  ] as const;
-  for (const [name, definition] of artistMediaRightsColumns) {
-    if (!artistMediaColumns.has(name)) {
-      database.exec(`ALTER TABLE artist_media ADD COLUMN ${name} ${definition}`);
-    }
-  }
-  const linkColumns = [
-    ['best_link_url', 'TEXT'],
-    ['best_link_role', 'TEXT'],
-    ['best_link_source', 'TEXT'],
-    ['best_link_score', 'INTEGER'],
-    ['best_link_verified_at', 'INTEGER'],
-    ['data_authority_score', 'INTEGER NOT NULL DEFAULT 40'],
-    ['data_source_id', 'TEXT'],
-    ['data_verified_at', 'INTEGER'],
-  ] as const;
-  for (const [name, definition] of linkColumns) {
-    if (!canonicalEventColumns.has(name)) {
-      database.exec(`ALTER TABLE canonical_events ADD COLUMN ${name} ${definition}`);
-    }
-  }
-  database.exec(`
-    DELETE FROM artist_media WHERE is_fallback = 1;
-    UPDATE canonical_events
-    SET official_url = '/events/' || id
-    WHERE provider = 'predicthq'
-      AND official_url LIKE 'https://www.predicthq.com/events/%';
-    INSERT OR IGNORE INTO market_discovery_state (market_code, updated_at) VALUES
-      ('SG', 0), ('HK', 0), ('JP', 0), ('TW', 0), ('TH', 0), ('KR', 0),
-      ('MY', 0), ('PH', 0), ('ID', 0), ('VN', 0), ('AU', 0), ('NZ', 0);
-  `);
-  const ambiguousMediaNames = [...ambiguousArtistNames];
-  database.prepare(`
-    DELETE FROM artist_media
-    WHERE provider = 'ticketmaster-discovery'
-      AND normalized_name IN (${ambiguousMediaNames.map(() => '?').join(', ')})
-  `).run(...ambiguousMediaNames);
-  database.exec(`
-    DELETE FROM artist_sources
-    WHERE source_id = 'wikidata' AND external_id = 'Q27951671'
-      AND artist_id IN (
-        SELECT id FROM artist_catalog
-        WHERE normalized_name = 'lucy' AND artist_type = 'group'
-      );
-    UPDATE artist_catalog
-    SET source_count = (SELECT COUNT(*) FROM artist_sources WHERE artist_id = artist_catalog.id)
-    WHERE normalized_name = 'lucy';
-
-    -- These rows were published before PredictHQ performer-type checks were strict enough.
-    -- Both IDs were re-verified against the provider payload and are different performers.
-    DELETE FROM canonical_events
-    WHERE id IN ('predicthq:YsfShULyDLBFpbhPsq', 'predicthq:wsFPHNbrcq9Bmie9rN');
-  `);
+  runMigrations(database);
   return database;
 }

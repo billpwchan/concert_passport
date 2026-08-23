@@ -13,6 +13,13 @@ export type MarketCode =
   | 'NZ';
 
 export type Confidence = 'official' | 'verified' | 'reported' | 'unverified';
+export type EventLifecycleStatus =
+  | 'scheduled'
+  | 'offsale'
+  | 'postponed'
+  | 'rescheduled'
+  | 'cancelled'
+  | 'deleted';
 
 export type EventLinkRole = 'ticket' | 'event' | 'tour';
 export type EventLinkAuthority = 'seller' | 'promoter' | 'artist' | 'venue' | 'discovery';
@@ -150,6 +157,7 @@ export type DiscoveredEvent = {
   longitude?: number;
   officialUrl: string;
   confidence: Confidence;
+  lifecycleStatus?: EventLifecycleStatus;
   bestLinkUrl?: string;
   bestLinkRole?: EventLinkRole;
   bestLinkSource?: string;

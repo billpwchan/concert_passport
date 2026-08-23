@@ -1,26 +1,47 @@
-import type { DiscoveredEvent, DiscoveryQuery } from '@/lib/domain/types';
-import { canonicalCatalogArtistName, getCatalogArtistIdentityProfile } from '@/db/artists';
-import { buildPredictHqSearchWindows } from '@/lib/sources/coverage-windows';
-import { matchesPredictHqArtistQuery } from './predicthq-matcher';
-import type { EventSourceAdapter } from './types';
+import type { DiscoveredEvent, DiscoveryQuery, EventLifecycleStatus } from '../../domain/types.ts';
+import { canonicalCatalogArtistName, getCatalogArtistIdentityProfile } from '../../../db/artists.ts';
+import { buildPredictHqSearchWindows } from '../coverage-windows.ts';
+import { matchesPredictHqArtistQuery } from './predicthq-matcher.ts';
+import type { EventSourceAdapter } from './types.ts';
 
 const APAC_COUNTRIES = 'AU,HK,ID,JP,KR,MY,NZ,PH,SG,TH,TW,VN';
+
+type PredictHqEvent = {
+  id: string;
+  title: string;
+  start: string;
+  timezone?: string;
+  description?: string;
+  state?: 'active' | 'deleted';
+  deleted_reason?: string;
+  updated?: string;
+  entities?: Array<{ name: string; type: string }>;
+  location?: [number, number];
+  country?: string;
+  geo?: { geometry?: { coordinates?: [number, number]; type?: string } };
+};
 
 type PredictHqResponse = {
   count?: number;
   next?: string | null;
   overflow?: boolean;
-  results?: Array<{
-    id: string;
-    title: string;
-    start: string;
-    timezone?: string;
-    description?: string;
-    entities?: Array<{ name: string; type: string }>;
-    location?: [number, number];
-    country?: string;
-    geo?: { geometry?: { coordinates?: [number, number]; type?: string } };
+  results?: PredictHqEvent[];
+};
+
+export type PredictHqChangeBatch = {
+  configured: boolean;
+  events: DiscoveredEvent[];
+  tombstones: Array<{
+    providerEventId: string;
+    lifecycleStatus: EventLifecycleStatus;
+    reason?: string;
+    updatedAt?: string;
   }>;
+  itemsSeen: number;
+  complete: boolean;
+  windowEndAt: string;
+  nextCursorAt?: string;
+  resumeUrl?: string;
 };
 
 function accessToken(): string | undefined {
@@ -32,10 +53,17 @@ function boundedPageLimit(): number {
   return Number.isFinite(parsed) ? Math.max(1, Math.min(10, Math.floor(parsed))) : 4;
 }
 
+function boundedChangePageLimit(): number {
+  const parsed = Number(process.env.PREDICTHQ_CHANGE_PAGES_PER_RUN ?? 4);
+  return Number.isFinite(parsed) ? Math.max(1, Math.min(10, Math.floor(parsed))) : 4;
+}
+
 async function fetchPredictHqPage(token: string, target: string): Promise<PredictHqResponse> {
   const url = new URL(target, 'https://api.predicthq.com/v1/events/');
   if (url.protocol !== 'https:' || url.hostname !== 'api.predicthq.com'
-    || !url.pathname.startsWith('/v1/events')) throw new Error('PredictHQ returned an unsafe pagination URL');
+    || !['/v1/events', '/v1/events/'].includes(url.pathname)) {
+    throw new Error('PredictHQ returned an unsafe pagination URL');
+  }
   const response = await fetch(url, {
     headers: { accept: 'application/json', authorization: `Bearer ${token}` },
     cache: 'no-store',
@@ -70,6 +98,95 @@ async function fetchPredictHqWindow(token: string, query: DiscoveryQuery): Promi
   return { count, overflow, next, results: collected };
 }
 
+function mapPredictHqEvent(event: PredictHqEvent, requestedArtist?: string): DiscoveredEvent {
+  const coordinates = event.geo?.geometry?.coordinates ?? event.location;
+  const venue = event.entities?.find((entity) => entity.type === 'venue');
+  const performer = event.entities?.find((entity) => entity.type === 'person')
+    ?? event.entities?.find((entity) => entity.type === 'organization');
+  return {
+    provider: 'predicthq',
+    providerEventId: event.id,
+    name: event.title,
+    artist: canonicalCatalogArtistName(requestedArtist ?? '') ?? performer?.name ?? requestedArtist,
+    artistType: performer?.type === 'person'
+      ? 'person'
+      : performer?.type === 'organization' ? 'group' : 'unknown',
+    startsAt: event.start,
+    timezone: event.timezone,
+    venue: venue?.name,
+    countryCode: event.country,
+    longitude: coordinates?.[0],
+    latitude: coordinates?.[1],
+    officialUrl: `/events/${encodeURIComponent(`predicthq:${event.id}`)}`,
+    confidence: 'reported',
+    lifecycleStatus: 'scheduled',
+  };
+}
+
+function deletedLifecycleStatus(reason: string | undefined): EventLifecycleStatus {
+  if (reason === 'cancelled' || reason === 'canceled') return 'cancelled';
+  if (reason === 'postponed') return 'postponed';
+  return 'deleted';
+}
+
+export async function fetchPredictHqChanges(input: {
+  cursorAt?: string;
+  windowEndAt?: string;
+  resumeUrl?: string;
+}, now = new Date()): Promise<PredictHqChangeBatch> {
+  const token = accessToken();
+  const windowEndAt = input.windowEndAt ?? now.toISOString();
+  if (!token) {
+    return {
+      configured: false,
+      events: [],
+      tombstones: [],
+      itemsSeen: 0,
+      complete: true,
+      windowEndAt,
+    };
+  }
+  const defaultCursor = new Date(now.getTime() - 24 * 60 * 60_000).toISOString();
+  const params = new URLSearchParams({
+    category: 'concerts',
+    country: APAC_COUNTRIES,
+    limit: '100',
+    state: 'active,deleted',
+    'updated.gte': input.cursorAt ?? defaultCursor,
+    'updated.lte': windowEndAt,
+    sort: '-updated',
+  });
+  let target = input.resumeUrl ?? `https://api.predicthq.com/v1/events/?${params}`;
+  const collected: PredictHqEvent[] = [];
+  let next: string | null | undefined;
+  for (let page = 0; page < boundedChangePageLimit(); page += 1) {
+    const response = await fetchPredictHqPage(token, target);
+    collected.push(...(response.results ?? []));
+    next = response.next;
+    if (!next) break;
+    target = next;
+  }
+  const unique = [...new Map(collected.map((event) => [event.id, event])).values()];
+  const active = unique.filter((event) => event.state !== 'deleted');
+  const complete = !next;
+  const overlapCursor = new Date(Math.max(0, Date.parse(windowEndAt) - 5 * 60_000)).toISOString();
+  return {
+    configured: true,
+    events: active.map((event) => mapPredictHqEvent(event)),
+    tombstones: unique.filter((event) => event.state === 'deleted').map((event) => ({
+      providerEventId: event.id,
+      lifecycleStatus: deletedLifecycleStatus(event.deleted_reason?.toLocaleLowerCase('en-US')),
+      reason: event.deleted_reason,
+      updatedAt: event.updated,
+    })),
+    itemsSeen: unique.length,
+    complete,
+    windowEndAt,
+    nextCursorAt: complete ? overlapCursor : input.cursorAt,
+    resumeUrl: next ?? undefined,
+  };
+}
+
 export const predictHqAdapter: EventSourceAdapter = {
   id: 'predicthq',
   name: 'PredictHQ Events API',
@@ -102,30 +219,6 @@ export const predictHqAdapter: EventSourceAdapter = {
       : undefined;
     return providerEvents.filter((event) => (
       matchesPredictHqArtistQuery(event, query.artist, expectedArtistType)
-    )).map((event) => {
-      const coordinates = event.geo?.geometry?.coordinates ?? event.location;
-      const venue = event.entities?.find((entity) => entity.type === 'venue');
-      const performer = event.entities?.find((entity) => entity.type === 'person')
-        ?? event.entities?.find((entity) => entity.type === 'organization');
-      return {
-        provider: this.id,
-        providerEventId: event.id,
-        name: event.title,
-        artist: canonicalCatalogArtistName(query.artist ?? '')
-          ?? performer?.name
-          ?? query.artist,
-        artistType: performer?.type === 'person'
-          ? 'person'
-          : performer?.type === 'organization' ? 'group' : 'unknown',
-        startsAt: event.start,
-        timezone: event.timezone,
-        venue: venue?.name,
-        countryCode: event.country,
-        longitude: coordinates?.[0],
-        latitude: coordinates?.[1],
-        officialUrl: `/events/${encodeURIComponent(`predicthq:${event.id}`)}`,
-        confidence: 'reported',
-      } satisfies DiscoveredEvent;
-    });
+    )).map((event) => mapPredictHqEvent(event, query.artist));
   },
 };

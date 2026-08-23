@@ -1,5 +1,5 @@
 import { ImageResponse } from 'next/og';
-import { experienceAssets } from '../assets';
+import { experienceAssets } from './assets';
 
 export const runtime = 'nodejs';
 

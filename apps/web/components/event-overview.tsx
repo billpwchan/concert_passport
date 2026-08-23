@@ -6,6 +6,7 @@ import { useState } from 'react';
 import type { CanonicalEventRecord } from '@/db/events';
 import { formatVenueTime } from '@/lib/domain/lifecycle';
 import { eventLinkActionKey, linkSourceName, verifiedEventHref } from '@/lib/domain/event-link';
+import { eventLifecycleMessageKeys } from '@/lib/domain/event-status';
 import { usePreferences } from './preferences-provider';
 
 export function EventOverview({
@@ -64,6 +65,7 @@ export function EventOverview({
           <div><dt>{t('event.city')}</dt><dd>{event.city ?? event.countryCode ?? '—'}</dd></div>
           <div><dt>{t('event.venue')}</dt><dd>{event.venue ?? t('plans.venuePending')}</dd></div>
           <div><dt>{t('event.source')}</dt><dd>{linkSource ?? (event.provider === 'ticketmaster-discovery' ? 'Ticketmaster' : 'PredictHQ')}</dd></div>
+          <div><dt>{t('event.status')}</dt><dd>{t(eventLifecycleMessageKeys[event.lifecycleStatus ?? 'scheduled'])}</dd></div>
         </dl>
         <div className="event-ticket-link">
           <span className="section-label">{t('event.ticketing')}</span>

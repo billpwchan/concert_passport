@@ -82,11 +82,13 @@ swift test
 - [Source integration system](docs/SOURCE_INTEGRATION_SYSTEM.md)
 - [Localization and content system](docs/LOCALIZATION.md)
 - [Architecture](docs/ARCHITECTURE.md)
+- [Autonomous discovery and event intelligence](docs/AUTONOMOUS_DISCOVERY_ARCHITECTURE.md)
 - [API contract](docs/API.md)
 - [Source operations](docs/SOURCE_OPERATIONS.md)
 - [Implementation audit](docs/IMPLEMENTATION_AUDIT.md)
 - [Roadmap](docs/ROADMAP.md)
 - [Original red-team audit](docs/RED_TEAM.md)
 - [v27 ingestion, identity and media red-team](docs/RED_TEAM_V27.md)
+- [v28 autonomous-platform red-team](docs/RED_TEAM_V28_AUTONOMY.md)
 
 Concert Passport is the product name used across all five language systems. Domain, App Store, and trademark clearance remain commercial launch gates.

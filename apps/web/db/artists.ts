@@ -78,6 +78,15 @@ type ArtistRow = Omit<ArtistCatalogRecord, 'active' | 'aliases'> & {
   aliasesJson: string;
 };
 
+export type DueArtistCandidate = {
+  artist: string;
+  priorityScore: number;
+  nextEventCheckAt: number;
+  lastEventCheckAt?: number | null;
+  lastEventSeenAt?: number | null;
+  firstSeenAt: number;
+};
+
 let aliasCache: Array<{ alias: string; artist: string }> | undefined;
 
 export function normalizeArtistIdentity(value: string): string {
@@ -519,16 +528,62 @@ export function retainKnownKpopEvents(events: DiscoveredEvent[]): DiscoveredEven
   });
 }
 
+export function selectAdaptiveArtistQueue(candidates: DueArtistCandidate[], limit: number): DueArtistCandidate[] {
+  const budget = Math.max(0, Math.floor(limit));
+  if (budget === 0) return [];
+
+  const byHotness = [...candidates].sort((left, right) =>
+    right.priorityScore - left.priorityScore
+    || left.nextEventCheckAt - right.nextEventCheckAt
+    || (right.lastEventSeenAt ?? 0) - (left.lastEventSeenAt ?? 0)
+    || left.artist.localeCompare(right.artist));
+  const neverChecked = candidates
+    .filter((candidate) => candidate.lastEventCheckAt == null)
+    .sort((left, right) =>
+      right.priorityScore - left.priorityScore
+      || right.firstSeenAt - left.firstSeenAt
+      || left.artist.localeCompare(right.artist));
+  const byLongestWait = [...candidates].sort((left, right) =>
+    left.nextEventCheckAt - right.nextEventCheckAt
+    || (left.lastEventCheckAt ?? 0) - (right.lastEventCheckAt ?? 0)
+    || left.priorityScore - right.priorityScore
+    || left.artist.localeCompare(right.artist));
+
+  const hotBudget = Math.ceil(budget / 2);
+  const newBudget = budget >= 3 ? Math.max(1, Math.floor(budget / 4)) : 0;
+  const longTailBudget = budget - hotBudget - newBudget;
+  const selected: DueArtistCandidate[] = [];
+  const selectedNames = new Set<string>();
+  const take = (pool: DueArtistCandidate[], count: number) => {
+    for (const candidate of pool) {
+      if (count <= 0) break;
+      if (selectedNames.has(candidate.artist)) continue;
+      selected.push(candidate);
+      selectedNames.add(candidate.artist);
+      count -= 1;
+    }
+  };
+
+  take(byHotness, hotBudget);
+  take(neverChecked, newBudget);
+  take(byLongestWait, longTailBudget);
+  take(byLongestWait, budget - selected.length);
+  return selected;
+}
+
 export function getArtistsDueForIngestion(limit = 6, now = Date.now()): Array<{ artist: string; market: 'ALL' }> {
   ensureCoreArtistCatalog();
-  return (getDb().prepare(`
-    SELECT canonical_name AS artist
+  const candidates = getDb().prepare(`
+    SELECT canonical_name AS artist, priority_score AS priorityScore,
+      COALESCE(next_event_check_at, 0) AS nextEventCheckAt,
+      last_event_check_at AS lastEventCheckAt,
+      last_event_seen_at AS lastEventSeenAt,
+      first_seen_at AS firstSeenAt
     FROM artist_catalog
     WHERE active = 1 AND COALESCE(next_event_check_at, 0) <= ?
-    ORDER BY priority_score DESC, COALESCE(next_event_check_at, 0) ASC,
-      COALESCE(last_event_seen_at, 0) DESC, first_seen_at DESC
-    LIMIT ?
-  `).all(now, limit) as Array<{ artist: string }>).map((row) => ({ ...row, market: 'ALL' as const }));
+  `).all(now) as DueArtistCandidate[];
+  return selectAdaptiveArtistQueue(candidates, limit)
+    .map(({ artist }) => ({ artist, market: 'ALL' as const }));
 }
 
 export function markArtistEventCheck(artistName: string, eventsSeen: number, now = Date.now()): void {
@@ -602,6 +657,7 @@ export function getArtistCatalogSummary(now = new Date()): ArtistCatalogSummary 
   const events = getDb().prepare(`
     SELECT COUNT(*) AS upcomingShows, COUNT(DISTINCT country_code) AS marketsWithShows
     FROM canonical_events WHERE datetime(starts_at) >= datetime(?)
+      AND lifecycle_status NOT IN ('cancelled', 'deleted')
   `).get(now.toISOString()) as { upcomingShows: number; marketsWithShows: number };
   const catalogSync = getDb().prepare(`
     SELECT MAX(finished_at) AS lastCatalogSyncAt FROM artist_catalog_sync_state
@@ -616,7 +672,8 @@ export function getMarketCoverage(now = new Date()): MarketCoverage[] {
   const eventCounts = new Map(
     (getDb().prepare(`
       SELECT country_code AS market, COUNT(*) AS eventCount
-      FROM canonical_events WHERE datetime(starts_at) >= datetime(?) AND country_code IS NOT NULL
+      FROM canonical_events WHERE datetime(starts_at) >= datetime(?)
+        AND lifecycle_status NOT IN ('cancelled', 'deleted') AND country_code IS NOT NULL
       GROUP BY country_code
     `).all(now.toISOString()) as Array<{ market: MarketCode; eventCount: number }>)
       .map((row) => [row.market, row.eventCount]),

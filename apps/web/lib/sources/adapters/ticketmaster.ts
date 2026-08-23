@@ -1,13 +1,13 @@
-import type { DiscoveredEvent, DiscoveryQuery } from '@/lib/domain/types';
+import type { DiscoveredEvent, DiscoveryQuery, EventLifecycleStatus } from '../../domain/types.ts';
 import {
   selectTicketmasterImage,
   ticketmasterConfigured,
   ticketmasterRequest,
   type TicketmasterImage,
-} from '@/lib/sources/ticketmaster-client';
-import { buildTicketmasterQueries } from '@/lib/sources/coverage-windows';
-import { findTicketmasterAttraction } from '@/lib/sources/ticketmaster-attractions';
-import type { EventSourceAdapter } from './types';
+} from '../ticketmaster-client.ts';
+import { buildTicketmasterQueries } from '../coverage-windows.ts';
+import { findTicketmasterAttraction } from '../ticketmaster-attractions.ts';
+import type { EventSourceAdapter } from './types.ts';
 
 type TicketmasterEvent = {
   id: string;
@@ -16,6 +16,7 @@ type TicketmasterEvent = {
   dates: {
     start: { dateTime?: string; localDate?: string; localTime?: string };
     timezone?: string;
+    status?: { code?: string };
   };
   images?: TicketmasterImage[];
   classifications?: Array<{
@@ -68,6 +69,14 @@ function attractionArtistType(attraction: ReturnType<typeof selectNamedAttractio
   if (type === 'group') return 'group';
   if (type === 'individual' || type === 'person') return 'person';
   return 'unknown';
+}
+
+export function ticketmasterLifecycleStatus(code: string | undefined): EventLifecycleStatus {
+  if (code === 'offsale') return 'offsale';
+  if (code === 'cancelled' || code === 'canceled') return 'cancelled';
+  if (code === 'postponed') return 'postponed';
+  if (code === 'rescheduled') return 'rescheduled';
+  return 'scheduled';
 }
 
 export const ticketmasterAdapter: EventSourceAdapter = {
@@ -138,6 +147,7 @@ export const ticketmasterAdapter: EventSourceAdapter = {
         longitude: venue?.location?.longitude ? Number(venue.location.longitude) : undefined,
         officialUrl: event.url,
         confidence: 'official',
+        lifecycleStatus: ticketmasterLifecycleStatus(event.dates.status?.code?.toLocaleLowerCase('en-US')),
         bestLinkUrl: event.url,
         bestLinkRole: 'ticket',
         bestLinkSource: this.id,

@@ -38,6 +38,34 @@ test('bootstraps the launch catalog and learns a newly debuted group without cod
   assert.ok(!getArtistsDueForIngestion(100, 1_001).some((target) => target.artist === 'Future Seoul'));
 });
 
+test('reserves discovery capacity for hot, unseen and long-tail artists', async () => {
+  const { selectAdaptiveArtistQueue } = await import('../db/artists.ts');
+  const candidate = (
+    artist: string,
+    priorityScore: number,
+    nextEventCheckAt: number,
+    lastEventCheckAt?: number,
+  ) => ({
+    artist,
+    priorityScore,
+    nextEventCheckAt,
+    lastEventCheckAt: lastEventCheckAt ?? null,
+    lastEventSeenAt: priorityScore >= 90 ? 9_000 : undefined,
+    firstSeenAt: lastEventCheckAt === undefined ? 10_000 : 1_000,
+  });
+  const queue = selectAdaptiveArtistQueue([
+    ...Array.from({ length: 12 }, (_, index) => candidate(`Hot ${index}`, 100 - index, 5_000 + index, 8_000)),
+    candidate('New debut', 72, 9_000),
+    candidate('Longest waiting tail', 35, 1, 100),
+    candidate('Recent tail', 30, 8_500, 8_000),
+  ], 8);
+
+  assert.equal(queue.length, 8);
+  assert.ok(queue.some((artist) => artist.artist === 'New debut'));
+  assert.ok(queue.some((artist) => artist.artist === 'Longest waiting tail'));
+  assert.ok(queue.filter((artist) => artist.priorityScore >= 90).length >= 4);
+});
+
 test('keeps dynamically learned artists in the public event catalog', async () => {
   const { recordArtistEvidence } = await import('../db/artists.ts');
   const { getUpcomingCatalogEvents, upsertDiscoveredEvents } = await import('../db/events.ts');

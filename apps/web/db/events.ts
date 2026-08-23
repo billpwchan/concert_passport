@@ -1,4 +1,9 @@
-import type { DiscoveredEvent, DiscoveryQuery } from '../lib/domain/types.ts';
+import type {
+  DiscoveredEvent,
+  DiscoveryQuery,
+  EventLifecycleStatus,
+} from '../lib/domain/types.ts';
+import { resolveCanonicalLifecycle } from '../lib/domain/event-lifecycle.ts';
 import { getDb } from './index.ts';
 import {
   canonicalCatalogArtistName,
@@ -36,6 +41,7 @@ type EventSnapshot = {
   longitude: number | null;
   officialUrl: string;
   confidence: string;
+  lifecycleStatus: EventLifecycleStatus;
   bestLinkUrl: string | null;
   bestLinkRole: string | null;
   bestLinkSource: string | null;
@@ -101,7 +107,8 @@ function reconcileUpcomingCrossProviderEvents(
     SELECT id, provider, provider_event_id AS providerEventId,
       name, artist, starts_at AS startsAt, timezone, venue, city,
       country_code AS countryCode, latitude, longitude, official_url AS officialUrl,
-      confidence, best_link_url AS bestLinkUrl, best_link_role AS bestLinkRole,
+      confidence, lifecycle_status AS lifecycleStatus,
+      best_link_url AS bestLinkUrl, best_link_role AS bestLinkRole,
       best_link_source AS bestLinkSource, best_link_score AS bestLinkScore,
       best_link_verified_at AS bestLinkVerifiedAt,
       data_authority_score AS dataAuthorityScore,
@@ -111,6 +118,7 @@ function reconcileUpcomingCrossProviderEvents(
     FROM canonical_events
     WHERE artist IS NOT NULL AND country_code IS NOT NULL
       AND datetime(starts_at) >= datetime('now')
+      AND lifecycle_status NOT IN ('cancelled', 'deleted')
     ORDER BY data_authority_score DESC, COALESCE(best_link_score, -1) DESC,
       CASE WHEN provider = 'ticketmaster-discovery' THEN 0 ELSE 1 END,
       first_seen_at ASC
@@ -172,6 +180,18 @@ function reconcileUpcomingCrossProviderEvents(
         )
       `).run(candidate.id, winner.id);
       db.prepare('UPDATE event_source_links SET event_id = ? WHERE event_id = ?').run(winner.id, candidate.id);
+      const mergedLifecycle = resolveCanonicalLifecycle(
+        db.prepare(`
+          SELECT source_status AS lifecycleStatus, confidence
+          FROM event_source_links WHERE event_id = ?
+        `).all(winner.id) as Array<{ lifecycleStatus: EventLifecycleStatus; confidence: string }>,
+        winner.lifecycleStatus,
+      );
+      db.prepare(`
+        UPDATE canonical_events SET lifecycle_status = ?,
+          status_changed_at = CASE WHEN lifecycle_status <> ? THEN ? ELSE status_changed_at END
+        WHERE id = ?
+      `).run(mergedLifecycle, mergedLifecycle, now, winner.id);
       db.prepare(`
         DELETE FROM event_link_evidence WHERE event_id = ? AND EXISTS (
           SELECT 1 FROM event_link_evidence winner
@@ -186,7 +206,11 @@ function reconcileUpcomingCrossProviderEvents(
         VALUES (?, ?, ?, 'entity_merged', '[]', ?, ?)
       `).run(
         crypto.randomUUID(), winner.id, candidate.provider,
-        JSON.stringify({ mergedEventId: candidate.id, sourceProvider: candidate.provider }), now,
+        JSON.stringify({
+          mergedEventId: candidate.id,
+          sourceProvider: candidate.provider,
+          lifecycleStatus: mergedLifecycle,
+        }), now,
       );
       db.prepare('DELETE FROM canonical_events WHERE id = ?').run(candidate.id);
       redirects.set(candidate.id, winner.id);
@@ -197,7 +221,7 @@ function reconcileUpcomingCrossProviderEvents(
 
 const snapshotFields: Array<keyof EventSnapshot> = [
   'name', 'artist', 'startsAt', 'timezone', 'venue', 'city', 'countryCode',
-  'latitude', 'longitude', 'officialUrl', 'confidence',
+  'latitude', 'longitude', 'officialUrl', 'confidence', 'lifecycleStatus',
   'bestLinkUrl', 'bestLinkRole', 'bestLinkSource', 'bestLinkScore',
   'imageUrl', 'imageWidth', 'imageHeight', 'imageAttribution', 'imageSourceUrl', 'imageFallback',
 ];
@@ -215,6 +239,7 @@ function eventSnapshot(event: DiscoveredEvent): EventSnapshot {
     longitude: event.longitude ?? null,
     officialUrl: event.officialUrl,
     confidence: event.confidence,
+    lifecycleStatus: event.lifecycleStatus ?? 'scheduled',
     bestLinkUrl: event.bestLinkUrl ?? null,
     bestLinkRole: event.bestLinkRole ?? null,
     bestLinkSource: event.bestLinkSource ?? null,
@@ -236,7 +261,8 @@ export function upsertDiscoveredEvents(events: DiscoveredEvent[]): DiscoveredEve
     SELECT id, provider, provider_event_id AS providerEventId,
       name, artist, starts_at AS startsAt, timezone, venue, city,
       country_code AS countryCode, latitude, longitude, official_url AS officialUrl,
-      confidence, best_link_url AS bestLinkUrl, best_link_role AS bestLinkRole,
+      confidence, lifecycle_status AS lifecycleStatus,
+      best_link_url AS bestLinkUrl, best_link_role AS bestLinkRole,
       best_link_source AS bestLinkSource, best_link_score AS bestLinkScore,
       best_link_verified_at AS bestLinkVerifiedAt,
       data_authority_score AS dataAuthorityScore,
@@ -249,7 +275,8 @@ export function upsertDiscoveredEvents(events: DiscoveredEvent[]): DiscoveredEve
     SELECT id, provider, provider_event_id AS providerEventId,
       name, artist, starts_at AS startsAt, timezone, venue, city,
       country_code AS countryCode, latitude, longitude, official_url AS officialUrl,
-      confidence, best_link_url AS bestLinkUrl, best_link_role AS bestLinkRole,
+      confidence, lifecycle_status AS lifecycleStatus,
+      best_link_url AS bestLinkUrl, best_link_role AS bestLinkRole,
       best_link_source AS bestLinkSource, best_link_score AS bestLinkScore,
       best_link_verified_at AS bestLinkVerifiedAt,
       data_authority_score AS dataAuthorityScore,
@@ -264,12 +291,13 @@ export function upsertDiscoveredEvents(events: DiscoveredEvent[]): DiscoveredEve
   const statement = db.prepare(`
     INSERT INTO canonical_events
       (id, provider, provider_event_id, name, artist, starts_at, timezone, venue, city,
-       country_code, latitude, longitude, official_url, confidence, image_url, image_width,
+       country_code, latitude, longitude, official_url, confidence, lifecycle_status,
+       status_changed_at, image_url, image_width,
        image_height, image_attribution, image_source_url, image_fallback,
        best_link_url, best_link_role, best_link_source, best_link_score, best_link_verified_at,
        data_authority_score, data_source_id, data_verified_at,
        first_seen_at, last_seen_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(provider, provider_event_id) DO UPDATE SET
       name = CASE WHEN excluded.data_authority_score >= canonical_events.data_authority_score THEN excluded.name ELSE canonical_events.name END,
       artist = CASE WHEN excluded.data_authority_score >= canonical_events.data_authority_score THEN excluded.artist ELSE canonical_events.artist END,
@@ -282,6 +310,10 @@ export function upsertDiscoveredEvents(events: DiscoveredEvent[]): DiscoveredEve
       longitude = CASE WHEN excluded.data_authority_score >= canonical_events.data_authority_score THEN excluded.longitude ELSE canonical_events.longitude END,
       official_url = CASE WHEN excluded.data_authority_score >= canonical_events.data_authority_score THEN excluded.official_url ELSE canonical_events.official_url END,
       confidence = CASE WHEN excluded.data_authority_score >= canonical_events.data_authority_score THEN excluded.confidence ELSE canonical_events.confidence END,
+      lifecycle_status = excluded.lifecycle_status,
+      status_changed_at = CASE
+        WHEN excluded.lifecycle_status <> canonical_events.lifecycle_status THEN excluded.status_changed_at
+        ELSE canonical_events.status_changed_at END,
       best_link_url = CASE
         WHEN excluded.best_link_score >= COALESCE(canonical_events.best_link_score, -1) THEN excluded.best_link_url
         ELSE canonical_events.best_link_url END,
@@ -321,11 +353,13 @@ export function upsertDiscoveredEvents(events: DiscoveredEvent[]): DiscoveredEve
   `);
   const sourceStatement = db.prepare(`
     INSERT INTO event_source_links
-      (event_id, source_id, source_event_id, url, confidence, first_seen_at, last_seen_at, last_checked_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      (event_id, source_id, source_event_id, url, confidence, source_status,
+       first_seen_at, last_seen_at, last_checked_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(event_id, source_id, source_event_id) DO UPDATE SET
       url = excluded.url,
       confidence = excluded.confidence,
+      source_status = excluded.source_status,
       last_seen_at = excluded.last_seen_at,
       last_checked_at = excluded.last_checked_at
   `);
@@ -366,6 +400,20 @@ export function upsertDiscoveredEvents(events: DiscoveredEvent[]): DiscoveredEve
       const canonicalProvider = previous?.provider ?? event.provider;
       const canonicalProviderEventId = previous?.providerEventId ?? event.providerEventId;
       const incomingAuthority = event.confidence === 'official' ? 100 : event.confidence === 'verified' ? 75 : 40;
+      const resolvedLifecycleStatus = resolveCanonicalLifecycle(
+        [...db.prepare(`
+          SELECT source_status AS lifecycleStatus, confidence
+          FROM event_source_links
+          WHERE event_id = ? AND NOT (source_id = ? AND source_event_id = ?)
+        `).all(id, event.provider, event.providerEventId) as Array<{
+          lifecycleStatus: EventLifecycleStatus;
+          confidence: string;
+        }>, {
+          lifecycleStatus: event.lifecycleStatus ?? 'scheduled',
+          confidence: event.confidence,
+        }],
+        previous?.lifecycleStatus ?? incoming.lifecycleStatus,
+      );
       const preserveAuthoritativeData = Boolean(previous && previous.dataAuthorityScore > incomingAuthority);
       const preferIncomingPlaceholderDetails = Boolean(previous
         && event.provider === 'livenation-tour'
@@ -397,7 +445,8 @@ export function upsertDiscoveredEvents(events: DiscoveredEvent[]): DiscoveredEve
         bestLinkSource: incoming.bestLinkSource ?? previous.bestLinkSource,
         bestLinkScore: incoming.bestLinkScore ?? previous.bestLinkScore,
         bestLinkVerifiedAt: incoming.bestLinkVerifiedAt ?? previous.bestLinkVerifiedAt,
-      } : incoming;
+        lifecycleStatus: resolvedLifecycleStatus,
+      } : { ...incoming, lifecycleStatus: resolvedLifecycleStatus };
       if (previous && preferIncomingPlaceholderDetails) {
         // Keep the exact timestamp from the higher-authority record, while accepting
         // the promoter's richer title and venue metadata from its date-only listing.
@@ -414,7 +463,8 @@ export function upsertDiscoveredEvents(events: DiscoveredEvent[]): DiscoveredEve
         id, canonicalProvider, canonicalProviderEventId, event.name, event.artist ?? null,
         event.startsAt, event.timezone ?? null, event.venue ?? null, event.city ?? null,
         event.countryCode ?? null, event.latitude ?? null, event.longitude ?? null,
-        event.officialUrl, event.confidence, next.imageUrl, next.imageWidth, next.imageHeight,
+        event.officialUrl, event.confidence, next.lifecycleStatus, now,
+        next.imageUrl, next.imageWidth, next.imageHeight,
         next.imageAttribution, next.imageSourceUrl, next.imageFallback,
         event.bestLinkUrl ?? null, event.bestLinkRole ?? null, event.bestLinkSource ?? null,
         event.bestLinkScore ?? null, event.bestLinkVerifiedAt ? Date.parse(event.bestLinkVerifiedAt) : null,
@@ -435,6 +485,7 @@ export function upsertDiscoveredEvents(events: DiscoveredEvent[]): DiscoveredEve
       }
       sourceStatement.run(
         id, event.provider, event.providerEventId, event.officialUrl, event.confidence,
+        event.lifecycleStatus ?? 'scheduled',
         now, now, now,
       );
       if (event.bestLinkUrl && event.bestLinkRole && event.bestLinkSource) {
@@ -452,6 +503,7 @@ export function upsertDiscoveredEvents(events: DiscoveredEvent[]): DiscoveredEve
       normalized.push({
         ...event,
         canonicalId: id,
+        lifecycleStatus: next.lifecycleStatus,
         imageUrl: next.imageUrl ?? undefined,
         imageWidth: next.imageWidth ?? undefined,
         imageHeight: next.imageHeight ?? undefined,
@@ -495,6 +547,7 @@ export function getSavedEvents(userId: string): SavedEventRecord[] {
     SELECT e.id, e.provider, e.provider_event_id AS providerEventId, e.name, e.artist,
       e.starts_at AS startsAt, e.timezone, e.venue, e.city, e.country_code AS countryCode,
       e.latitude, e.longitude, e.official_url AS officialUrl, e.confidence,
+      e.lifecycle_status AS lifecycleStatus,
       e.best_link_url AS bestLinkUrl, e.best_link_role AS bestLinkRole,
       e.best_link_source AS bestLinkSource, e.best_link_score AS bestLinkScore,
       e.best_link_verified_at AS bestLinkVerifiedAt,
@@ -517,6 +570,7 @@ export function getCanonicalEvent(id: string): CanonicalEventRecord | undefined 
     SELECT e.id, e.provider, e.provider_event_id AS providerEventId, e.name, e.artist,
       e.starts_at AS startsAt, e.timezone, e.venue, e.city, e.country_code AS countryCode,
       e.latitude, e.longitude, e.official_url AS officialUrl, e.confidence,
+      e.lifecycle_status AS lifecycleStatus,
       e.best_link_url AS bestLinkUrl, e.best_link_role AS bestLinkRole,
       e.best_link_source AS bestLinkSource, e.best_link_score AS bestLinkScore,
       e.best_link_verified_at AS bestLinkVerifiedAt,
@@ -538,6 +592,7 @@ export function getUpcomingCatalogEvents(limit = 240, now = new Date()): Canonic
     SELECT e.id, e.provider, e.provider_event_id AS providerEventId, e.name, e.artist,
       e.starts_at AS startsAt, e.timezone, e.venue, e.city, e.country_code AS countryCode,
       e.latitude, e.longitude, e.official_url AS officialUrl, e.confidence,
+      e.lifecycle_status AS lifecycleStatus,
       e.best_link_url AS bestLinkUrl, e.best_link_role AS bestLinkRole,
       e.best_link_source AS bestLinkSource, e.best_link_score AS bestLinkScore,
       e.best_link_verified_at AS bestLinkVerifiedAt,
@@ -550,6 +605,7 @@ export function getUpcomingCatalogEvents(limit = 240, now = new Date()): Canonic
     FROM canonical_events e
     LEFT JOIN artist_media m ON m.normalized_name = lower(trim(e.artist))
     WHERE datetime(e.starts_at) >= datetime(?)
+      AND e.lifecycle_status NOT IN ('cancelled', 'deleted')
     ORDER BY datetime(e.starts_at) ASC
     LIMIT ?
   `).all(now.toISOString(), limit) as unknown as CanonicalEventRecord[];
@@ -560,7 +616,10 @@ export function searchUpcomingCatalogEvents(
   query: DiscoveryQuery,
   limit = 160,
 ): CanonicalEventRecord[] {
-  const conditions = ['datetime(e.starts_at) >= datetime(?)'];
+  const conditions = [
+    'datetime(e.starts_at) >= datetime(?)',
+    "e.lifecycle_status NOT IN ('cancelled', 'deleted')",
+  ];
   const parameters: Array<string | number> = [query.startDateTime ?? new Date().toISOString()];
   if (query.endDateTime) {
     conditions.push('datetime(e.starts_at) <= datetime(?)');
@@ -584,6 +643,7 @@ export function searchUpcomingCatalogEvents(
     SELECT e.id, e.provider, e.provider_event_id AS providerEventId, e.name, e.artist,
       e.starts_at AS startsAt, e.timezone, e.venue, e.city, e.country_code AS countryCode,
       e.latitude, e.longitude, e.official_url AS officialUrl, e.confidence,
+      e.lifecycle_status AS lifecycleStatus,
       e.best_link_url AS bestLinkUrl, e.best_link_role AS bestLinkRole,
       e.best_link_source AS bestLinkSource, e.best_link_score AS bestLinkScore,
       e.best_link_verified_at AS bestLinkVerifiedAt,
@@ -608,6 +668,7 @@ export function getUpcomingArtistsMissingMedia(limit = 12): string[] {
     FROM canonical_events e
     LEFT JOIN artist_media m ON m.normalized_name = lower(trim(e.artist))
     WHERE datetime(e.starts_at) >= datetime('now')
+      AND e.lifecycle_status NOT IN ('cancelled', 'deleted')
       AND e.artist IS NOT NULL AND trim(e.artist) <> ''
       AND e.image_url IS NULL AND m.image_url IS NULL
     GROUP BY lower(trim(e.artist))
@@ -623,6 +684,7 @@ export function getUpcomingArtistsForMediaRefresh(limit = 16): string[] {
     FROM canonical_events e
     LEFT JOIN artist_media m ON m.normalized_name = lower(trim(e.artist))
     WHERE datetime(e.starts_at) >= datetime('now')
+      AND e.lifecycle_status NOT IN ('cancelled', 'deleted')
       AND e.artist IS NOT NULL AND trim(e.artist) <> ''
     GROUP BY lower(trim(e.artist))
     ORDER BY CASE WHEN m.normalized_name IS NULL THEN 0 ELSE 1 END,

@@ -9,7 +9,7 @@ Discover new and long-tail K-pop artists without maintaining a finite editorial 
 1. **Bootstrap:** the original launch set prevents an empty first run.
 2. **Expand:** MusicBrainz and Wikidata scans add externally identified K-pop acts and aliases.
 3. **Observe:** licensed event searches and market-wide sweeps attach live activity evidence.
-4. **Prioritize:** follows, recent events and high-confidence new debuts raise refresh priority.
+4. **Prioritize:** follows, recent events and high-confidence new debuts raise refresh priority, while explicit cohort budgets protect unseen and long-tail acts.
 5. **Verify:** multiple source mappings increase confidence; contradictions fail closed.
 6. **Learn:** successful events reset the next-check window and update market coverage.
 7. **Revisit:** quiet long-tail artists remain in a low-frequency queue instead of disappearing.
@@ -75,3 +75,10 @@ The graph therefore improves from its own observations without using a generativ
 - No user-facing count may be derived from the launch seed constant.
 - A fallback asset must never render, even when it has better dimensions than the real alternatives.
 - One image URL must not silently become the portrait of multiple canonical artists.
+- A large hot cohort must still leave capacity for never-checked and longest-overdue identities.
+
+## Runtime cadence
+
+Identity graph expansion runs independently from event ingestion. MusicBrainz and Wikidata advance one durable page every six hours by default. Event ingestion runs every twenty minutes and combines a fair artist queue with one due market sweep. Provider update/deletion state is consumed before the forward event searches so lifecycle corrections can land even when no artist is currently due.
+
+The fair queue reserves half of each batch for priority/recent activity, one quarter for never-checked identities when the batch permits it, and the remaining capacity for the longest-overdue tail. Empty cohort capacity is filled by overdue work. This is a capacity guarantee, not only a sort order.

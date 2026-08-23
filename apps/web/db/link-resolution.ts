@@ -14,6 +14,7 @@ export function getEventsForLinkResolution(limit = 36, now = new Date()): Resolu
       image_url AS imageUrl
     FROM canonical_events
     WHERE datetime(starts_at) >= datetime(?)
+      AND lifecycle_status NOT IN ('cancelled', 'deleted')
       AND (
         best_link_url IS NULL
         OR best_link_verified_at IS NULL

@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseLiveNationArtistPage } from '../lib/sources/adapters/livenation-parser.ts';
 
-const eventNode = (id: string, startsAt: string) => JSON.stringify({
+const eventNode = (id: string, startsAt: string, eventStatus?: string) => JSON.stringify({
   '@context': 'https://schema.org',
   '@type': 'MusicEvent',
   name: "BTS WORLD TOUR 'ARIRANG' IN HONG KONG",
   performers: [{ '@type': 'MusicGroup', name: 'BTS' }],
   startDate: startsAt,
+  eventStatus,
   url: `https://www.livenation.com/event/${id}/bts-world-tour-arirang-in-hong-kong`,
   location: {
     '@type': 'Place',
@@ -15,6 +16,18 @@ const eventNode = (id: string, startsAt: string) => JSON.stringify({
     address: { addressLocality: 'Hong Kong', addressCountry: 'Hong Kong' },
     geo: { latitude: 22.3193, longitude: 114.1978 },
   },
+});
+
+test('retains official postponed status for a still-visible Live Nation date', () => {
+  const html = `<script type="application/ld+json">${eventNode(
+    'intl_postponed',
+    '2027-03-04T19:30:00+08:00',
+    'https://schema.org/EventPostponed',
+  )}</script>`;
+  const [event] = parseLiveNationArtistPage(html, 'BTS', {
+    artist: 'BTS', startDateTime: '2026-01-01T00:00:00Z', countryCode: 'HK',
+  });
+  assert.equal(event?.lifecycleStatus, 'postponed');
 });
 
 test('extracts all APAC dates from an official Live Nation artist calendar', () => {

@@ -40,7 +40,7 @@ New acts can enter automatically through:
 3. a member follow, which immediately creates a high-priority observed identity;
 4. a new alias or source mapping attached to an existing identity.
 
-An unknown event name without K-pop evidence is not silently promoted into the graph. It remains a normal discoverable event until another source, an explicit provider classification, or member demand supplies the missing evidence. No publication path depends on a manual review queue.
+An unknown event name without K-pop evidence is not silently promoted into the graph or public K-pop catalog. A structured provider identity can remain in the durable candidate queue until another source, explicit provider classification, or member demand supplies the missing evidence. No publication path depends on a manual review queue.
 
 ## Adaptive scheduling
 
@@ -51,10 +51,13 @@ The scheduler spends calls according to expected user value instead of rotating 
 - high-priority artists without events are checked daily;
 - medium-priority artists are checked every three days;
 - the long tail is revisited every fourteen days;
+- every batch reserves explicit capacity for hot, never-checked, and longest-overdue cohorts;
 - one APAC market-wide sweep runs each ingestion cycle and each market is revisited every four hours;
 - identity cursors persist per source, so a restart resumes the graph scan instead of returning to page one.
 
 Provider runs are isolated. A failed identity or event provider records a partial result and does not discard successful evidence from another provider. The next run retries from the last safe cursor.
+
+Forward searches are complemented by a resumable PredictHQ update feed over a fixed `updated.*` window and `active,deleted` states. Bounded pagination stores its continuation URL; the cursor advances only after the complete window commits. Every forward status and explicit deletion passes through the same authority reconciliation: a reported source cannot override an official source, and equally authoritative cancellation conflicts fail visible.
 
 ## Canonical event and link pipeline
 
@@ -77,9 +80,12 @@ There is no operator approval state. Ambiguous evidence fails closed, stays on t
 - `artist_catalog_sync_state` — durable source cursor, counts and failure state;
 - `market_discovery_state` — per-market sweep freshness, event count and last failure;
 - `canonical_events` — current normalized event projection;
-- `event_source_links` — provider record, URL, authority and observations;
+- `event_source_links` — provider record, URL, authority, observations and source lifecycle status;
 - `event_versions` — immutable snapshots of material changes;
 - `ingestion_runs` and `connector_run_items` — scheduled-run health and counts;
+- `provider_change_sync_state` — fixed update window, cursor, continuation and change-feed health;
+- `scheduler_jobs` — cross-process lease, last result and consecutive failure state;
+- `schema_migrations` — ordered transactional schema history;
 - `artist_follows` — demand signal that immediately changes catalog priority;
 - `artist_media` — exact-match provider media with attribution and refresh state.
 

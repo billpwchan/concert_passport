@@ -13,10 +13,12 @@ Server-owned state lives only under `/opt/concert-passport`:
 - `cache/` — disposable Next.js runtime cache.
 - `current/` — the uploaded source snapshot and Compose file.
 
-`concert-passport-worker` calls an authenticated internal endpoint on a bounded
-interval. It refreshes followed artist/market pairs, upserts canonical events,
-then resolves trusted official ticket, promoter, artist and venue pages through
-the automatic evidence pipeline. `concert-passport-searxng` supplies a
+`concert-passport-worker` calls four authenticated internal jobs on independent,
+bounded cadences. Database-backed leases prevent duplicate work across restarts
+or accidental second workers. Identity scans expand the artist graph, event
+ingestion combines fair artist cohorts with rotating market sweeps and a
+resumable provider change feed, and separate jobs refresh trusted media and
+resolve official ticket, promoter, artist and venue pages. `concert-passport-searxng` supplies a
 key-free, private meta-search discovery layer for official sites that do not
 offer APIs. Search results are candidates only: every URL still has to pass the
 same exact-host, artist, local-date and market checks before publication.

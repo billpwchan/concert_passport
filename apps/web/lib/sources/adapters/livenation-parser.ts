@@ -1,4 +1,4 @@
-import type { DiscoveredEvent, DiscoveryQuery } from '../../domain/types.ts';
+import type { DiscoveredEvent, DiscoveryQuery, EventLifecycleStatus } from '../../domain/types.ts';
 import { normalizeAttractionName } from '../ticketmaster-attractions.ts';
 
 type JsonObject = Record<string, unknown>;
@@ -70,6 +70,14 @@ function providerEventId(url: string): string | undefined {
   }
 }
 
+function eventLifecycleStatus(value: unknown): EventLifecycleStatus {
+  const normalized = firstString(value)?.toLocaleLowerCase('en-US') ?? '';
+  if (normalized.includes('cancel')) return 'cancelled';
+  if (normalized.includes('postpon')) return 'postponed';
+  if (normalized.includes('reschedul')) return 'rescheduled';
+  return 'scheduled';
+}
+
 function dateIsWithinQuery(startsAt: string, query: DiscoveryQuery): boolean {
   const start = Date.parse(startsAt);
   if (!Number.isFinite(start)) return false;
@@ -125,6 +133,7 @@ export function parseLiveNationArtistPage(
       longitude: Number.isFinite(longitude) ? longitude : undefined,
       officialUrl: url,
       confidence: 'verified',
+      lifecycleStatus: eventLifecycleStatus(event.eventStatus),
       bestLinkUrl: url,
       bestLinkRole: 'event',
       bestLinkSource: 'livenation',

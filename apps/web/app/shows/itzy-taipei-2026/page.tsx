@@ -1,1 +1,1 @@
-export { default } from '@/app/experience-lab/page';
+export { default } from '@/app/_show-experiences/itzy-taipei-2026/page';

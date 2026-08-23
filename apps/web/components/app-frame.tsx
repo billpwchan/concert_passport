@@ -25,7 +25,7 @@ const appearanceOptions: Array<{ value: ThemePreference; labelKey: MessageKey }>
 export function AppFrame({ children, account }: AppFrameProps) {
   const pathname = usePathname();
   const { locale, setLocale, appearance, setAppearance, t } = usePreferences();
-  const immersive = pathname === '/experience-lab' || pathname.startsWith('/shows/itzy-taipei-2026');
+  const immersive = pathname.startsWith('/shows/itzy-taipei-2026');
   const isHome = pathname === '/';
   const isActive = (href: string) => href === '/'
     ? pathname === '/'

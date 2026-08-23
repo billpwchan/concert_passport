@@ -1,0 +1,203 @@
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import test from 'node:test';
+
+process.env.CONCERT_PASSPORT_DB_PATH = join(
+  tmpdir(),
+  `concert-passport-automation-${crypto.randomUUID()}.sqlite`,
+);
+
+test('applies versioned migrations once and enforces scheduler leases', async () => {
+  const { getDb } = await import('../db/index.ts');
+  const { claimScheduledJob, finishScheduledJob } = await import('../db/scheduler.ts');
+  const database = getDb();
+  assert.equal(
+    (database.prepare('SELECT COUNT(*) AS count FROM schema_migrations').get() as { count: number }).count,
+    5,
+  );
+  const first = claimScheduledJob('event_ingestion', 60_000, 1_000);
+  assert.ok(first);
+  assert.equal(claimScheduledJob('event_ingestion', 60_000, 1_001), undefined);
+  assert.equal(finishScheduledJob(first, 'completed', { eventsSeen: 2 }, undefined, 2_000), true);
+  assert.ok(claimScheduledJob('event_ingestion', 60_000, 2_001));
+
+  const expired = claimScheduledJob('artist_media_refresh', 100, 3_000);
+  assert.ok(expired);
+  assert.ok(claimScheduledJob('artist_media_refresh', 100, 3_101));
+});
+
+test('hides a cancelled sole-source event and restores it when the source becomes active', async () => {
+  const { applyProviderEventTombstones } = await import('../db/provider-changes.ts');
+  const {
+    getCanonicalEvent,
+    getUpcomingCatalogEvents,
+    upsertDiscoveredEvents,
+  } = await import('../db/events.ts');
+  const startsAt = new Date(Date.now() + 60 * 86_400_000).toISOString();
+  const event = {
+    provider: 'predicthq',
+    providerEventId: 'ive-cancel-test',
+    name: 'IVE WORLD TOUR',
+    artist: 'IVE',
+    artistType: 'group' as const,
+    startsAt,
+    countryCode: 'SG',
+    officialUrl: '/events/predicthq:ive-cancel-test',
+    confidence: 'reported' as const,
+    lifecycleStatus: 'scheduled' as const,
+  };
+  const id = upsertDiscoveredEvents([event])[0].canonicalId!;
+  assert.equal(applyProviderEventTombstones('predicthq', [{
+    providerEventId: event.providerEventId,
+    lifecycleStatus: 'cancelled',
+    reason: 'cancelled',
+  }]), 1);
+  assert.equal(getCanonicalEvent(id)?.lifecycleStatus, 'cancelled');
+  assert.equal(getUpcomingCatalogEvents(500).some((candidate) => candidate.id === id), false);
+
+  upsertDiscoveredEvents([event]);
+  assert.equal(getCanonicalEvent(id)?.lifecycleStatus, 'scheduled');
+  assert.equal(getUpcomingCatalogEvents(500).some((candidate) => candidate.id === id), true);
+});
+
+test('does not cancel a canonical event while another source remains active', async () => {
+  const { applyProviderEventTombstones } = await import('../db/provider-changes.ts');
+  const { getCanonicalEvent, upsertDiscoveredEvents } = await import('../db/events.ts');
+  const startsAt = new Date(Date.now() + 80 * 86_400_000).toISOString();
+  const common = {
+    name: 'ITZY WORLD TOUR',
+    artist: 'ITZY',
+    artistType: 'group' as const,
+    startsAt,
+    venue: 'Singapore Indoor Stadium',
+    city: 'Singapore',
+    countryCode: 'SG',
+    lifecycleStatus: 'scheduled' as const,
+  };
+  const id = upsertDiscoveredEvents([{
+    ...common,
+    provider: 'ticketmaster-discovery',
+    providerEventId: 'itzy-active-source',
+    officialUrl: 'https://ticketmaster.sg/itzy-active-source',
+    confidence: 'official',
+  }, {
+    ...common,
+    provider: 'predicthq',
+    providerEventId: 'itzy-deleted-source',
+    officialUrl: '/events/predicthq:itzy-deleted-source',
+    confidence: 'reported',
+  }])[0].canonicalId!;
+  applyProviderEventTombstones('predicthq', [{
+    providerEventId: 'itzy-deleted-source',
+    lifecycleStatus: 'deleted',
+    reason: 'duplicate',
+  }]);
+  assert.equal(getCanonicalEvent(id)?.lifecycleStatus, 'scheduled');
+});
+
+test('reconciles forward lifecycle updates by source authority', async () => {
+  const { getCanonicalEvent, upsertDiscoveredEvents } = await import('../db/events.ts');
+  const startsAt = new Date(Date.now() + 90 * 86_400_000).toISOString();
+  const base = {
+    name: 'NMIXX WORLD TOUR',
+    artist: 'NMIXX',
+    artistType: 'group' as const,
+    startsAt,
+    venue: 'Impact Arena',
+    city: 'Bangkok',
+    countryCode: 'TH',
+  };
+  const official = {
+    ...base,
+    provider: 'ticketmaster-discovery',
+    providerEventId: 'nmixx-authoritative',
+    officialUrl: 'https://ticketmaster.example/nmixx-authoritative',
+    confidence: 'official' as const,
+    lifecycleStatus: 'scheduled' as const,
+  };
+  const reported = {
+    ...base,
+    provider: 'predicthq',
+    providerEventId: 'nmixx-reported',
+    officialUrl: '/events/predicthq:nmixx-reported',
+    confidence: 'reported' as const,
+    lifecycleStatus: 'scheduled' as const,
+  };
+  const id = upsertDiscoveredEvents([official, reported])[0].canonicalId!;
+  upsertDiscoveredEvents([{ ...reported, lifecycleStatus: 'cancelled' }]);
+  assert.equal(getCanonicalEvent(id)?.lifecycleStatus, 'scheduled');
+  upsertDiscoveredEvents([{ ...official, lifecycleStatus: 'cancelled' }]);
+  assert.equal(getCanonicalEvent(id)?.lifecycleStatus, 'cancelled');
+  upsertDiscoveredEvents([{ ...official, lifecycleStatus: 'rescheduled' }]);
+  assert.equal(getCanonicalEvent(id)?.lifecycleStatus, 'rescheduled');
+});
+
+test('requests PredictHQ active and deleted changes inside a fixed update window', async () => {
+  const originalFetch = globalThis.fetch;
+  let requestedUrl = '';
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    requestedUrl = String(input);
+    return Response.json({
+      next: null,
+      results: [{
+        id: 'active-itzy',
+        title: 'ITZY WORLD TOUR',
+        start: '2026-09-05T10:00:00Z',
+        updated: '2026-08-23T10:10:00Z',
+        state: 'active',
+        country: 'TW',
+        entities: [{ name: 'ITZY', type: 'organization' }],
+      }, {
+        id: 'deleted-itzy',
+        title: 'ITZY WORLD TOUR',
+        start: '2026-09-06T10:00:00Z',
+        updated: '2026-08-23T10:11:00Z',
+        state: 'deleted',
+        deleted_reason: 'cancelled',
+        country: 'TW',
+      }],
+    });
+  }) as typeof fetch;
+  process.env.PREDICTHQ_ACCESS_TOKEN = 'test-token';
+  try {
+    const { fetchPredictHqChanges } = await import('../lib/sources/adapters/predicthq.ts');
+    const result = await fetchPredictHqChanges({
+      cursorAt: '2026-08-23T10:00:00.000Z',
+      windowEndAt: '2026-08-23T11:00:00.000Z',
+    });
+    const url = new URL(requestedUrl);
+    assert.equal(url.searchParams.get('state'), 'active,deleted');
+    assert.equal(url.searchParams.get('updated.gte'), '2026-08-23T10:00:00.000Z');
+    assert.equal(url.searchParams.get('updated.lte'), '2026-08-23T11:00:00.000Z');
+    assert.equal(result.events[0]?.artist, 'ITZY');
+    assert.equal(result.tombstones[0]?.lifecycleStatus, 'cancelled');
+    assert.equal(result.complete, true);
+    assert.equal(result.nextCursorAt, '2026-08-23T10:55:00.000Z');
+  } finally {
+    globalThis.fetch = originalFetch;
+    delete process.env.PREDICTHQ_ACCESS_TOKEN;
+  }
+});
+
+test('rejects a PredictHQ pagination cursor outside the exact events endpoint', async () => {
+  process.env.PREDICTHQ_ACCESS_TOKEN = 'test-token';
+  try {
+    const { fetchPredictHqChanges } = await import('../lib/sources/adapters/predicthq.ts');
+    await assert.rejects(
+      fetchPredictHqChanges({ resumeUrl: 'https://api.predicthq.com/v1/events-export/?secret=1' }),
+      /unsafe pagination URL/,
+    );
+  } finally {
+    delete process.env.PREDICTHQ_ACCESS_TOKEN;
+  }
+});
+
+test('normalizes Ticketmaster lifecycle statuses without hiding postponed shows', async () => {
+  const { ticketmasterLifecycleStatus } = await import('../lib/sources/adapters/ticketmaster.ts');
+  assert.equal(ticketmasterLifecycleStatus('onsale'), 'scheduled');
+  assert.equal(ticketmasterLifecycleStatus('offsale'), 'offsale');
+  assert.equal(ticketmasterLifecycleStatus('postponed'), 'postponed');
+  assert.equal(ticketmasterLifecycleStatus('rescheduled'), 'rescheduled');
+  assert.equal(ticketmasterLifecycleStatus('cancelled'), 'cancelled');
+});
