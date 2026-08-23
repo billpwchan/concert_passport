@@ -6,6 +6,7 @@ import {
   type TicketmasterImage,
 } from '@/lib/sources/ticketmaster-client';
 import { buildTicketmasterQueries } from '@/lib/sources/coverage-windows';
+import { findTicketmasterAttraction } from '@/lib/sources/ticketmaster-attractions';
 import type { EventSourceAdapter } from './types';
 
 type TicketmasterEvent = {
@@ -84,14 +85,24 @@ export const ticketmasterAdapter: EventSourceAdapter = {
   },
   async discover(query: DiscoveryQuery): Promise<DiscoveredEvent[]> {
     if (!ticketmasterConfigured()) return [];
-    const queryParams = buildTicketmasterQueries(query);
+    const attraction = query.artist && !query.city
+      ? await findTicketmasterAttraction(query.artist)
+      : undefined;
+    if (query.artist && !query.city && !attraction) return [];
+    const queryParams = buildTicketmasterQueries(query, undefined, attraction?.id);
     if (!queryParams.length) return [];
     const responses = await Promise.allSettled(queryParams.map((params) => (
       ticketmasterRequest<TicketmasterResponse>('/discovery/v2/events.json', params)
     )));
     const rejected = responses.filter((result): result is PromiseRejectedResult => result.status === 'rejected');
     if (rejected.length) {
-      throw new AggregateError(rejected.map((result) => result.reason), `Ticketmaster failed ${rejected.length}/${responses.length} queries`);
+      const details = rejected.map((result) => (
+        result.reason instanceof Error ? result.reason.message : String(result.reason)
+      )).join('; ');
+      throw new AggregateError(
+        rejected.map((result) => result.reason),
+        `Ticketmaster failed ${rejected.length}/${responses.length} queries: ${details}`,
+      );
     }
     const fulfilled = responses.filter((result): result is PromiseFulfilledResult<TicketmasterResponse | undefined> => (
       result.status === 'fulfilled'

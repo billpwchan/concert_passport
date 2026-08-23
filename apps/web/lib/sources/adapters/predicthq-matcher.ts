@@ -19,11 +19,10 @@ export function matchesPredictHqArtistQuery(event: PredictHqArtistEvent, artist?
   const identities = new Set([needle, shortNeedle]);
   const normalizedTitle = normalizeSearchText(event.title);
   const matchTitle = normalizedTitle.replace(/^20\d{2}\s+/, '');
-  const title = ` ${matchTitle} `;
-  const titleIdentity = [...identities].find((identity) => title.includes(` ${identity} `));
   const exactTitle = identities.has(matchTitle);
   const performerMatch = (event.entities ?? []).some((entity) => (
-    entity.type === 'person' && identities.has(normalizeSearchText(entity.name))
+    (entity.type === 'person' || entity.type === 'organization')
+    && identities.has(normalizeSearchText(entity.name))
   ));
   if (exactTitle) return true;
   if (isAmbiguousArtistName(shortNeedle)) {
@@ -31,7 +30,7 @@ export function matchesPredictHqArtistQuery(event: PredictHqArtistEvent, artist?
       matchTitle.startsWith(`${identity} `) && LIVE_INTENT_PREFIX.test(matchTitle.slice(identity.length + 1))
     ));
   }
-  if (performerMatch && titleIdentity) return true;
+  if (performerMatch) return true;
   return [...identities].some((identity) => (
     matchTitle.startsWith(`${identity} `) && LIVE_INTENT.test(matchTitle.slice(identity.length + 1))
   ));

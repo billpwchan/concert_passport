@@ -80,6 +80,7 @@ export const predictHqAdapter: EventSourceAdapter = {
         name: event.title,
         artist: canonicalCatalogArtistName(query.artist ?? '')
           ?? event.entities?.find((entity) => entity.type === 'person')?.name
+          ?? event.entities?.find((entity) => entity.type === 'organization')?.name
           ?? query.artist,
         startsAt: event.start,
         timezone: event.timezone,

@@ -34,3 +34,14 @@ test('keeps exact artist words for distinctive names', () => {
   assert.equal(matchesPredictHqArtistQuery({ title: 'PNAU and Alice Ivy' }, 'Alice'), false);
   assert.equal(matchesPredictHqArtistQuery({ title: 'Jay Chou World Tour' }, 'Jay'), false);
 });
+
+test('accepts an exact K-pop group organization entity without title repetition', () => {
+  assert.equal(matchesPredictHqArtistQuery({
+    title: 'Tunnel Vision World Tour',
+    entities: [{ name: 'ITZY', type: 'organization' }],
+  }, 'ITZY'), true);
+  assert.equal(matchesPredictHqArtistQuery({
+    title: 'Tunnel Vision World Tour',
+    entities: [{ name: 'Unrelated Promoter', type: 'organization' }],
+  }, 'ITZY'), false);
+});

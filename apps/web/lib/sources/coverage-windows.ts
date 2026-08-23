@@ -21,8 +21,19 @@ function eventQueryParams(query: DiscoveryQuery, market: string | undefined): UR
 export function buildTicketmasterQueries(
   query: DiscoveryQuery,
   pageCount = boundedInteger(process.env.TICKETMASTER_MARKET_SWEEP_PAGES, 3, 1, 5),
+  attractionId?: string,
 ): URLSearchParams[] {
   if (query.countryCode && !ticketmasterDiscoveryMarkets.has(query.countryCode)) return [];
+  if (query.artist && !query.city && attractionId) {
+    const pages = query.countryCode ? 1 : 2;
+    return Array.from({ length: pages }, (_, page) => {
+      const params = eventQueryParams({ ...query, artist: undefined }, query.countryCode);
+      params.set('attractionId', attractionId);
+      params.set('classificationName', 'music');
+      params.set('page', String(page));
+      return params;
+    });
+  }
   const markets = query.countryCode
     ? [query.countryCode]
     : query.artist && !query.city

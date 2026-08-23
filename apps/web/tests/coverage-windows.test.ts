@@ -12,10 +12,26 @@ const yearQuery = {
   endDateTime: '2027-08-23T00:00:00Z',
 };
 
-test('fans an unscoped artist search across every supported Ticketmaster APAC market', () => {
-  const queries = buildTicketmasterQueries({ ...yearQuery, countryCode: undefined, artist: 'ITZY' });
-  assert.deepEqual(queries.map((query) => query.get('countryCode')), ['SG', 'HK', 'AU', 'NZ']);
-  assert.ok(queries.every((query) => query.get('keyword') === 'ITZY'));
+test('uses a stable attraction identity for a bounded global Ticketmaster artist search', () => {
+  const queries = buildTicketmasterQueries(
+    { ...yearQuery, countryCode: undefined, artist: 'ITZY' },
+    undefined,
+    'K8vZ9172dB7',
+  );
+  assert.equal(queries.length, 2);
+  assert.ok(queries.every((query) => query.get('attractionId') === 'K8vZ9172dB7'));
+  assert.ok(queries.every((query) => !query.has('keyword') && !query.has('countryCode')));
+});
+
+test('keeps a country-scoped attraction search to one page', () => {
+  const queries = buildTicketmasterQueries(
+    { ...yearQuery, countryCode: 'SG', artist: 'ITZY' },
+    undefined,
+    'K8vZ9172dB7',
+  );
+  assert.equal(queries.length, 1);
+  assert.equal(queries[0]?.get('countryCode'), 'SG');
+  assert.equal(queries[0]?.get('attractionId'), 'K8vZ9172dB7');
 });
 
 test('combines a focused K-pop query with bounded broad Ticketmaster pages', () => {
