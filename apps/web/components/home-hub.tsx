@@ -51,7 +51,7 @@ function catalogToShow(event: CanonicalEventRecord, dateLocale: string): Discove
     startsAt: event.startsAt,
     dateLabel: date,
     status: event.bestLinkRole === 'ticket' ? 'Official tickets' : 'Official event',
-    image: event.imageUrl ? `/api/v1/events/${encodeURIComponent(event.id)}/image` : '',
+    image: `/api/v1/events/${encodeURIComponent(event.id)}/image`,
     href: target.href,
     external: target.external,
     accent,
@@ -131,14 +131,13 @@ export function HomeHub({
         status: t(editorialStatusKeys[show.status] ?? 'common.officialEvent'),
         source: 'editorial' as const,
       }));
-    const coveredArtistMarkets = new Set(editorial.map((show) => `${show.artist.toLowerCase()}|${show.market}`));
-    const catalogArtistMarkets = new Set<string>();
+    const coveredShows = new Set(editorial.map((show) => (
+      `${show.artist.toLowerCase()}|${show.market}|${show.startsAt.slice(0, 10)}`
+    )));
     const catalog = catalogEvents
       .filter((event) => {
-        const key = `${(event.artist ?? event.name).toLowerCase()}|${event.countryCode}`;
-        if (coveredArtistMarkets.has(key) || catalogArtistMarkets.has(key)) return false;
-        catalogArtistMarkets.add(key);
-        return true;
+        const key = `${(event.artist ?? event.name).toLowerCase()}|${event.countryCode}|${event.startsAt.slice(0, 10)}`;
+        return !coveredShows.has(key);
       })
       .map((event) => ({
         ...catalogToShow(event, dateLocale),
@@ -149,7 +148,22 @@ export function HomeHub({
 
   const availableMarkets = useMemo(() => new Set(allShows.map((show) => show.market)), [allShows]);
   const marketFilters = ['ALL', ...marketOrder.filter((item) => availableMarkets.has(item))];
-  const visibleShows = market === 'ALL' ? allShows.slice(0, 10) : allShows.filter((show) => show.market === market).slice(0, 10);
+  const visibleShows = useMemo(() => {
+    const candidates = market === 'ALL' ? allShows : allShows.filter((show) => show.market === market);
+    const selected: DiscoveryShow[] = [];
+    const counts = new Map<string, number>();
+    for (const perArtistLimit of [1, 2]) {
+      for (const show of candidates) {
+        if (selected.some((candidate) => candidate.id === show.id)) continue;
+        const key = show.artist.toLocaleLowerCase('en-US');
+        if ((counts.get(key) ?? 0) >= perArtistLimit) continue;
+        selected.push(show);
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+        if (selected.length >= 14) return selected;
+      }
+    }
+    return selected;
+  }, [allShows, market]);
 
   return (
     <div className={styles.home}>

@@ -45,6 +45,7 @@ test('extracts schema Event identity, venue and direct offers URL', () => {
     <html><head><link rel="canonical" href="https://www.livenation.com.tw/event/ive-taipei">
     <script type="application/ld+json">{
       "@context":"https://schema.org","@type":"Event","name":"IVE WORLD TOUR in Taipei",
+      "image":{"@type":"ImageObject","url":"https://www.livenation.com.tw/media/ive-tour.jpg"},
       "startDate":"2026-09-11T19:00:00+08:00",
       "performer":{"@type":"MusicGroup","name":"IVE"},
       "location":{"@type":"Place","name":"Taipei Arena","address":{"addressLocality":"Taipei","addressCountry":"TW"}},
@@ -55,6 +56,19 @@ test('extracts schema Event identity, venue and direct offers URL', () => {
   assert.equal(parsed.data.venue, 'Taipei Arena');
   assert.equal(parsed.offerUrl, 'https://tixcraft.com/activity/detail/26_ive');
   assert.equal(parsed.data.saleStartsAt, '2026-07-01T12:00:00+08:00');
+  assert.equal(parsed.data.imageUrl, 'https://www.livenation.com.tw/media/ive-tour.jpg');
+  assert.equal(parsed.data.imageSourceUrl, 'https://www.livenation.com.tw/event/ive-taipei');
+});
+
+test('uses Open Graph event art when JSON-LD does not include an image', () => {
+  const parsed = parseEventPage(`
+    <meta property="og:image" content="/assets/tour-key-art.webp">
+    <meta property="og:image:width" content="1600">
+    <meta property="og:image:height" content="900">
+  `, 'https://tixcraft.com/activity/detail/26_ive');
+  assert.equal(parsed.data.imageUrl, 'https://tixcraft.com/assets/tour-key-art.webp');
+  assert.equal(parsed.data.imageWidth, 1600);
+  assert.equal(parsed.data.imageHeight, 900);
 });
 
 test('keeps an event-specific seller path when page canonical points to a generic listing', async () => {

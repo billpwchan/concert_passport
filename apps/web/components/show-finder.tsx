@@ -76,14 +76,14 @@ export function ShowFinder({ catalogEvents, savedEvents, nowIso }: { catalogEven
     const known = new Set(editorial.map(show=>`${show.artist.toLowerCase()}|${show.startsAt.slice(0,10)}|${show.market}`));
     const catalog = catalogEvents.filter(event=>!known.has(`${(event.artist??event.name).toLowerCase()}|${event.startsAt.slice(0,10)}|${event.countryCode}`)).map<FinderShow>(event=>{
       const target=primaryEventHref(event);
-      return {id:event.id,canonicalId:event.id,artist:event.artist??event.name,tour:event.name,city:event.city??event.countryCode??'—',market:event.countryCode??'—',venue:event.venue??'',startsAt:event.startsAt,dateLabel:formatDate(event.startsAt,dateLocale,event.timezone),status:t(event.bestLinkRole==='ticket'?'common.officialTickets':'common.officialEvent'),image:event.imageUrl?`/api/v1/events/${encodeURIComponent(event.id)}/image`:'',href:target.href,external:target.external};
+      return {id:event.id,canonicalId:event.id,artist:event.artist??event.name,tour:event.name,city:event.city??event.countryCode??'—',market:event.countryCode??'—',venue:event.venue??'',startsAt:event.startsAt,dateLabel:formatDate(event.startsAt,dateLocale,event.timezone),status:t(event.bestLinkRole==='ticket'?'common.officialTickets':'common.officialEvent'),image:`/api/v1/events/${encodeURIComponent(event.id)}/image`,href:target.href,external:target.external};
     });
     return [...editorial,...catalog].sort((a,b)=>Date.parse(a.startsAt)-Date.parse(b.startsAt));
   },[catalogEvents,dateLocale,t]);
 
   const liveShows = useMemo<FinderShow[]>(()=>live.map(event=>{
     const target=primaryEventHref(event);
-    return {id:`${event.provider}-${event.providerEventId}`,canonicalId:event.canonicalId,artist:event.artist??(artist||event.name),tour:event.name,city:event.city??event.countryCode??'—',market:event.countryCode??'—',venue:event.venue??'',startsAt:event.startsAt,dateLabel:formatDate(event.startsAt,dateLocale,event.timezone),status:t(event.bestLinkRole==='ticket'?'common.officialTickets':'common.officialEvent'),image:event.imageUrl&&event.canonicalId?`/api/v1/events/${encodeURIComponent(event.canonicalId)}/image`:event.imageUrl??'/visuals/arena-awaiting-v1.jpg',href:target.href,external:target.external};
+    return {id:`${event.provider}-${event.providerEventId}`,canonicalId:event.canonicalId,artist:event.artist??(artist||event.name),tour:event.name,city:event.city??event.countryCode??'—',market:event.countryCode??'—',venue:event.venue??'',startsAt:event.startsAt,dateLabel:formatDate(event.startsAt,dateLocale,event.timezone),status:t(event.bestLinkRole==='ticket'?'common.officialTickets':'common.officialEvent'),image:event.canonicalId?`/api/v1/events/${encodeURIComponent(event.canonicalId)}/image`:`/api/v1/artists/${encodeURIComponent(event.artist??artist??event.name)}/image`,href:target.href,external:target.external};
   }),[artist,dateLocale,live,t]);
 
   const base = searched ? liveShows : initialShows;

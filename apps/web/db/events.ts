@@ -617,6 +617,22 @@ export function getUpcomingArtistsMissingMedia(limit = 12): string[] {
   return rows.map((row) => row.artist);
 }
 
+export function getUpcomingArtistsForMediaRefresh(limit = 16): string[] {
+  const rows = getDb().prepare(`
+    SELECT e.artist
+    FROM canonical_events e
+    LEFT JOIN artist_media m ON m.normalized_name = lower(trim(e.artist))
+    WHERE datetime(e.starts_at) >= datetime('now')
+      AND e.artist IS NOT NULL AND trim(e.artist) <> ''
+    GROUP BY lower(trim(e.artist))
+    ORDER BY CASE WHEN m.normalized_name IS NULL THEN 0 ELSE 1 END,
+      COALESCE(m.last_checked_at, 0) ASC,
+      MIN(datetime(e.starts_at)) ASC
+    LIMIT ?
+  `).all(limit) as Array<{ artist: string }>;
+  return rows.map((row) => row.artist);
+}
+
 export async function followArtist(input: {
   user: { userId: string; email: string; displayName: string };
   artist: string;

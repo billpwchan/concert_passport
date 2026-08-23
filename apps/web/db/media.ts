@@ -10,6 +10,10 @@ export type ArtistMediaRecord = {
   imageWidth: number;
   imageHeight: number;
   imageAttribution?: string;
+  creator?: string;
+  licenseName?: string;
+  licenseUrl?: string;
+  usagePolicy: 'linked_preview' | 'commons_licensed';
   sourceUrl: string;
   isFallback: boolean;
   lastCheckedAt: number;
@@ -20,7 +24,7 @@ export function normalizeArtistMediaName(value: string): string {
   return (canonicalCoreArtistName(value) ?? value).toLocaleLowerCase('en-US').trim();
 }
 
-export function upsertArtistMedia(input: Omit<ArtistMediaRecord, 'normalizedName' | 'lastCheckedAt' | 'updatedAt'>): ArtistMediaRecord | undefined {
+export function upsertArtistMedia(input: Omit<ArtistMediaRecord, 'normalizedName' | 'lastCheckedAt' | 'updatedAt' | 'usagePolicy'> & { usagePolicy?: ArtistMediaRecord['usagePolicy'] }): ArtistMediaRecord | undefined {
   const db = getDb();
   const now = Date.now();
   const normalizedName = normalizeArtistMediaName(input.artistName);
@@ -60,9 +64,10 @@ export function upsertArtistMedia(input: Omit<ArtistMediaRecord, 'normalizedName
   db.prepare(`
     INSERT INTO artist_media
       (normalized_name, artist_name, provider, provider_artist_id, image_url, image_width,
-       image_height, image_attribution, source_url, is_fallback, first_seen_at,
+       image_height, image_attribution, creator, license_name, license_url, usage_policy,
+       source_url, is_fallback, first_seen_at,
        last_checked_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(normalized_name) DO UPDATE SET
       artist_name = excluded.artist_name,
       provider = excluded.provider,
@@ -71,6 +76,10 @@ export function upsertArtistMedia(input: Omit<ArtistMediaRecord, 'normalizedName
       image_width = excluded.image_width,
       image_height = excluded.image_height,
       image_attribution = excluded.image_attribution,
+      creator = excluded.creator,
+      license_name = excluded.license_name,
+      license_url = excluded.license_url,
+      usage_policy = excluded.usage_policy,
       source_url = excluded.source_url,
       is_fallback = excluded.is_fallback,
       last_checked_at = excluded.last_checked_at,
@@ -81,7 +90,9 @@ export function upsertArtistMedia(input: Omit<ArtistMediaRecord, 'normalizedName
   `).run(
     normalizedName, input.artistName, input.provider, input.providerArtistId,
     input.imageUrl, input.imageWidth, input.imageHeight, input.imageAttribution ?? null,
-    input.sourceUrl, input.isFallback ? 1 : 0, now, now, now,
+    input.creator ?? null, input.licenseName ?? null, input.licenseUrl ?? null,
+    input.usagePolicy ?? 'linked_preview', input.sourceUrl, input.isFallback ? 1 : 0,
+    now, now, now,
   );
   return getArtistMedia(input.artistName)!;
 }
@@ -102,6 +113,8 @@ export function getArtistMedia(artistName: string): ArtistMediaRecord | undefine
       provider_artist_id AS providerArtistId, image_url AS imageUrl,
       image_width AS imageWidth, image_height AS imageHeight,
       image_attribution AS imageAttribution, source_url AS sourceUrl,
+      creator, license_name AS licenseName, license_url AS licenseUrl,
+      usage_policy AS usagePolicy,
       is_fallback AS isFallback, last_checked_at AS lastCheckedAt, updated_at AS updatedAt
     FROM artist_media WHERE normalized_name = ?
   `).get(normalizeArtistMediaName(artistName)) as (Omit<ArtistMediaRecord, 'isFallback'> & { isFallback: number }) | undefined;
@@ -136,4 +149,22 @@ export function getArtistImageSource(artistName: string): RemoteMediaSource | un
     imageAttribution: media.imageAttribution,
     sourceUrl: media.sourceUrl,
   } : undefined;
+}
+
+export function getEventVisualFallback(eventId: string): {
+  artist: string;
+  market?: string;
+  city?: string;
+  localDate: string;
+} | undefined {
+  return getDb().prepare(`
+    SELECT COALESCE(NULLIF(trim(artist), ''), name) AS artist,
+      country_code AS market, city, substr(starts_at, 1, 10) AS localDate
+    FROM canonical_events WHERE id = ?
+  `).get(eventId) as {
+    artist: string;
+    market?: string;
+    city?: string;
+    localDate: string;
+  } | undefined;
 }

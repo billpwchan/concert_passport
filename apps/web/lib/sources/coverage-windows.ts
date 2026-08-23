@@ -25,7 +25,9 @@ export function buildTicketmasterQueries(
 ): URLSearchParams[] {
   if (query.countryCode && !ticketmasterDiscoveryMarkets.has(query.countryCode)) return [];
   if (query.artist && !query.city && attractionId) {
-    const pages = query.countryCode ? 1 : 2;
+    const pages = query.countryCode
+      ? 1
+      : boundedInteger(process.env.TICKETMASTER_ARTIST_DISCOVERY_PAGES, 3, 1, 5);
     return Array.from({ length: pages }, (_, page) => {
       const params = eventQueryParams({ ...query, artist: undefined }, query.countryCode);
       params.set('attractionId', attractionId);

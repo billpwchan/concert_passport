@@ -1,4 +1,6 @@
 import { canonicalCoreArtistName, coreArtists } from '../domain/core-artists.ts';
+import { getProviderArtistLookup, saveProviderArtistLookup } from '../../db/provider-cache.ts';
+import { getCatalogArtistIdentityProfile } from '../../db/artists.ts';
 import {
   ticketmasterConfigured,
   ticketmasterRequest,
@@ -27,8 +29,8 @@ type AttractionCacheEntry = {
 
 const attractionCache = new Map<string, AttractionCacheEntry>();
 const attractionRequests = new Map<string, Promise<TicketmasterAttraction | undefined>>();
-const MATCH_TTL_MS = 12 * 60 * 60_000;
-const MISS_TTL_MS = 60 * 60_000;
+const MATCH_TTL_MS = 30 * 86_400_000;
+const MISS_TTL_MS = 3 * 86_400_000;
 
 export function normalizeAttractionName(value: string): string {
   return value.normalize('NFKC').toLocaleLowerCase('en-US').replace(/[\s\p{P}\p{S}]+/gu, '');
@@ -42,6 +44,23 @@ function acceptedArtistNames(value: string): Set<string> {
     .map(normalizeAttractionName));
 }
 
+function attractionTypeIsCompatible(
+  artistName: string,
+  attraction: TicketmasterAttraction | undefined,
+): boolean {
+  if (!attraction) return false;
+  const profile = getCatalogArtistIdentityProfile(artistName);
+  const providerType = attraction.classifications?.find((item) => item.type?.name)
+    ?.type?.name?.toLocaleLowerCase('en-US');
+  const normalizedType = providerType === 'group'
+    ? 'group'
+    : providerType === 'individual' || providerType === 'person'
+      ? 'person'
+      : 'unknown';
+  return !profile || profile.artistType === 'unknown' || normalizedType === 'unknown'
+    || profile.artistType === normalizedType;
+}
+
 export async function findTicketmasterAttraction(
   requestedName: string,
 ): Promise<TicketmasterAttraction | undefined> {
@@ -50,6 +69,18 @@ export async function findTicketmasterAttraction(
   const cacheKey = normalizeAttractionName(canonicalName);
   const cached = attractionCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) return cached.attraction;
+  const persisted = getProviderArtistLookup<TicketmasterAttraction>(
+    'ticketmaster-discovery', canonicalName,
+  );
+  if (persisted) {
+    const attraction = persisted.status === 'matched' && attractionTypeIsCompatible(canonicalName, persisted.payload)
+      ? persisted.payload
+      : undefined;
+    if (attraction || persisted.status === 'missing') {
+      attractionCache.set(cacheKey, { attraction, expiresAt: persisted.expiresAt });
+      return attraction;
+    }
+  }
   const pending = attractionRequests.get(cacheKey);
   if (pending) return pending;
 
@@ -65,10 +96,19 @@ export async function findTicketmasterAttraction(
     const attraction = response?._embedded?.attractions?.find((candidate) => (
       names.has(normalizeAttractionName(candidate.name))
       && candidate.classifications?.some((item) => item.segment?.name === 'Music') !== false
+      && attractionTypeIsCompatible(canonicalName, candidate)
     ));
     attractionCache.set(cacheKey, {
       attraction,
       expiresAt: Date.now() + (attraction ? MATCH_TTL_MS : MISS_TTL_MS),
+    });
+    saveProviderArtistLookup({
+      provider: 'ticketmaster-discovery',
+      artistName: canonicalName,
+      providerArtistId: attraction?.id,
+      payload: attraction,
+      status: attraction ? 'matched' : 'missing',
+      ttlMs: attraction ? MATCH_TTL_MS : MISS_TTL_MS,
     });
     return attraction;
   })();

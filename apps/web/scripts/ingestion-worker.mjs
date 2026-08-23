@@ -5,6 +5,10 @@ const artistCatalogEndpoint = process.env.ARTIST_CATALOG_ENDPOINT
   ?? 'http://concert-passport-app:3000/api/internal/artist-catalog/run';
 const linkResolutionEndpoint = process.env.LINK_RESOLUTION_ENDPOINT
   ?? 'http://concert-passport-app:3000/api/internal/link-resolution/run';
+const mediaEndpoint = process.env.MEDIA_REFRESH_ENDPOINT
+  ?? 'http://concert-passport-app:3000/api/internal/media/run';
+const mediaIntervalMs = Number(process.env.MEDIA_REFRESH_INTERVAL_MS ?? 6 * 60 * 60_000);
+let lastMediaRunAt = 0;
 let running = false;
 
 async function requestRun(target, eventName) {
@@ -38,6 +42,10 @@ async function run() {
     await requestRun(artistCatalogEndpoint, 'artist_catalog_run');
     await requestRun(endpoint, 'ingestion_run');
     await requestRun(linkResolutionEndpoint, 'link_resolution_run');
+    if (Date.now() - lastMediaRunAt >= mediaIntervalMs) {
+      await requestRun(mediaEndpoint, 'media_refresh_run');
+      lastMediaRunAt = Date.now();
+    }
   } catch (error) {
     console.error(JSON.stringify({
       level: 'error',

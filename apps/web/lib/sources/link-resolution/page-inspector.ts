@@ -61,6 +61,37 @@ function offersData(value: unknown): { offerUrl?: string; saleStartsAt?: string 
   return {};
 }
 
+function metaContent(html: string, key: string): string | undefined {
+  const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const match = html.match(new RegExp(`<meta\\b[^>]*(?:property|name)=["']${escaped}["'][^>]*content=["']([^"']+)["']`, 'i'))
+    ?? html.match(new RegExp(`<meta\\b[^>]*content=["']([^"']+)["'][^>]*(?:property|name)=["']${escaped}["']`, 'i'));
+  return match?.[1] ? decodeHtml(match[1]) : undefined;
+}
+
+function eventImageData(
+  event: Record<string, unknown> | undefined,
+  html: string,
+  finalUrl: string,
+): Pick<CandidateEventData, 'imageUrl' | 'imageWidth' | 'imageHeight' | 'imageSourceUrl'> {
+  const candidate = firstString(event?.image) ?? metaContent(html, 'og:image')
+    ?? metaContent(html, 'twitter:image');
+  if (!candidate) return {};
+  try {
+    const image = new URL(candidate, finalUrl);
+    if (image.protocol !== 'https:' || image.username || image.password) return {};
+    const width = Number(metaContent(html, 'og:image:width'));
+    const height = Number(metaContent(html, 'og:image:height'));
+    return {
+      imageUrl: image.toString(),
+      imageWidth: Number.isFinite(width) && width > 0 ? width : undefined,
+      imageHeight: Number.isFinite(height) && height > 0 ? height : undefined,
+      imageSourceUrl: finalUrl,
+    };
+  } catch {
+    return {};
+  }
+}
+
 export function parseEventPage(html: string, finalUrl: string): Omit<CandidateInspection, 'requestedUrl' | 'httpStatus' | 'fetched' | 'contentHash'> {
   const nodes: Array<Record<string, unknown>> = [];
   const scripts = html.matchAll(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi);
@@ -85,6 +116,7 @@ export function parseEventPage(html: string, finalUrl: string): Omit<CandidateIn
   const artist = Array.isArray(performer)
     ? performer.map((item) => firstString(item && typeof item === 'object' ? (item as Record<string, unknown>).name : item)).find(Boolean)
     : firstString(performer && typeof performer === 'object' ? (performer as Record<string, unknown>).name : performer);
+  const image = eventImageData(event, html, canonicalUrl);
   return {
     canonicalUrl,
     data: {
@@ -93,6 +125,7 @@ export function parseEventPage(html: string, finalUrl: string): Omit<CandidateIn
       startsAt: firstString(event?.startDate),
       ...location,
       saleStartsAt: offers.saleStartsAt,
+      ...image,
     },
     offerUrl: offers.offerUrl ? new URL(offers.offerUrl, finalUrl).toString() : undefined,
   };

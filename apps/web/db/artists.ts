@@ -136,6 +136,20 @@ export function recordArtistEvidence(evidence: ArtistEvidence): ArtistCatalogRec
   const db = getDb();
   const now = Date.now();
   const existing = findExistingArtist(evidence.sourceId, evidence.externalId, normalizedName);
+  const incomingType = evidence.artistType ?? 'unknown';
+  const identityTypeConflict = Boolean(existing
+    && existing.artistType !== 'unknown'
+    && incomingType !== 'unknown'
+    && existing.artistType !== incomingType);
+  if (identityTypeConflict) {
+    if (evidence.externalId) {
+      getDb().prepare(`
+        DELETE FROM artist_sources
+        WHERE artist_id = ? AND source_id = ? AND external_id = ?
+      `).run(existing!.id, evidence.sourceId, evidence.externalId);
+    }
+    return hydrateArtist(existing!);
+  }
   const artistId = existing?.id ?? crypto.randomUUID();
   const confidence = Math.max(0, Math.min(100, Math.round(evidence.confidenceScore)));
   const priority = Math.max(0, Math.min(100, Math.round(evidence.priorityScore)));
@@ -280,6 +294,22 @@ export function getCatalogArtistIdentityProfile(value: string): CatalogArtistIde
     FROM artist_aliases x JOIN artist_catalog a ON a.id = x.artist_id
     WHERE x.alias_normalized = ? AND a.active = 1
   `).get(normalized) as CatalogArtistIdentityProfile | undefined;
+}
+
+export function getArtistSourceExternalId(
+  artistName: string,
+  sourceId: string,
+): string | undefined {
+  ensureCoreArtistCatalog();
+  const normalized = normalizeArtistIdentity(artistName);
+  const row = getDb().prepare(`
+    SELECT s.external_id AS externalId
+    FROM artist_aliases x
+    JOIN artist_sources s ON s.artist_id = x.artist_id
+    WHERE x.alias_normalized = ? AND s.source_id = ? AND s.external_id <> ''
+    ORDER BY s.confidence_score DESC LIMIT 1
+  `).get(normalized, sourceId) as { externalId: string } | undefined;
+  return row?.externalId;
 }
 
 export function eventArtistIdentityIsCompatible(

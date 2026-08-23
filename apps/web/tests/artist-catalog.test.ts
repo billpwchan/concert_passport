@@ -64,6 +64,24 @@ test('keeps dynamically learned artists in the public event catalog', async () =
   assert.ok(getUpcomingCatalogEvents(500).some((event) => event.artist === 'New Wave Unit'));
 });
 
+test('does not attach a same-name person identity to an established group', async () => {
+  const { getDb } = await import('../db/index.ts');
+  const { recordArtistEvidence } = await import('../db/artists.ts');
+  const group = recordArtistEvidence({
+    canonicalName: 'Identity Guard', artistType: 'group', sourceId: 'musicbrainz',
+    externalId: '00000000-0000-0000-0000-000000000099', confidenceScore: 94,
+    priorityScore: 80, verified: true,
+  })!;
+  recordArtistEvidence({
+    canonicalName: 'Identity Guard', artistType: 'person', sourceId: 'wikidata',
+    externalId: 'Q999999998', confidenceScore: 96, priorityScore: 80, verified: true,
+  });
+  const source = getDb().prepare(`
+    SELECT 1 FROM artist_sources WHERE artist_id = ? AND source_id = 'wikidata'
+  `).get(group.id);
+  assert.equal(source, undefined);
+});
+
 test('does not infer ambiguous stage names from unrelated event prose', async () => {
   const {
     bindArtistProviderIdentity,

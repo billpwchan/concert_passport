@@ -121,6 +121,19 @@ export function getDb(): DatabaseSync {
       last_seen_at INTEGER NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS provider_artist_lookup_cache (
+      provider TEXT NOT NULL,
+      normalized_name TEXT NOT NULL COLLATE NOCASE,
+      provider_artist_id TEXT,
+      payload_json TEXT,
+      status TEXT NOT NULL,
+      checked_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL,
+      PRIMARY KEY (provider, normalized_name)
+    );
+    CREATE INDEX IF NOT EXISTS idx_provider_artist_lookup_expiry
+      ON provider_artist_lookup_cache(provider, expires_at);
+
     CREATE TABLE IF NOT EXISTS artist_catalog (
       id TEXT PRIMARY KEY NOT NULL,
       canonical_name TEXT NOT NULL,
@@ -384,6 +397,21 @@ export function getDb(): DatabaseSync {
       database.exec(`ALTER TABLE canonical_events ADD COLUMN ${name} ${definition}`);
     }
   }
+  const artistMediaColumns = new Set(
+    (database.prepare('PRAGMA table_info(artist_media)').all() as Array<{ name: string }>)
+      .map((column) => column.name),
+  );
+  const artistMediaRightsColumns = [
+    ['creator', 'TEXT'],
+    ['license_name', 'TEXT'],
+    ['license_url', 'TEXT'],
+    ['usage_policy', "TEXT NOT NULL DEFAULT 'linked_preview'"],
+  ] as const;
+  for (const [name, definition] of artistMediaRightsColumns) {
+    if (!artistMediaColumns.has(name)) {
+      database.exec(`ALTER TABLE artist_media ADD COLUMN ${name} ${definition}`);
+    }
+  }
   const linkColumns = [
     ['best_link_url', 'TEXT'],
     ['best_link_role', 'TEXT'],
@@ -415,5 +443,16 @@ export function getDb(): DatabaseSync {
     WHERE provider = 'ticketmaster-discovery'
       AND normalized_name IN (${ambiguousMediaNames.map(() => '?').join(', ')})
   `).run(...ambiguousMediaNames);
+  database.exec(`
+    DELETE FROM artist_sources
+    WHERE source_id = 'wikidata' AND external_id = 'Q27951671'
+      AND artist_id IN (
+        SELECT id FROM artist_catalog
+        WHERE normalized_name = 'lucy' AND artist_type = 'group'
+      );
+    UPDATE artist_catalog
+    SET source_count = (SELECT COUNT(*) FROM artist_sources WHERE artist_id = artist_catalog.id)
+    WHERE normalized_name = 'lucy';
+  `);
   return database;
 }

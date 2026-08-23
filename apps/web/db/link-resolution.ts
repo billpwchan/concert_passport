@@ -4,12 +4,14 @@ import type { LinkResolutionStats, ResolvableEvent, ScoredCandidate } from '../l
 
 type ResolutionEventRow = ResolvableEvent & {
   dataAuthorityScore: number;
+  imageUrl?: string;
 };
 
 export function getEventsForLinkResolution(limit = 36, now = new Date()): ResolutionEventRow[] {
   return getDb().prepare(`
     SELECT id, name, artist, starts_at AS startsAt, timezone, venue, city,
-      country_code AS countryCode, data_authority_score AS dataAuthorityScore
+      country_code AS countryCode, data_authority_score AS dataAuthorityScore,
+      image_url AS imageUrl
     FROM canonical_events
     WHERE datetime(starts_at) >= datetime(?)
       AND (
@@ -152,6 +154,10 @@ export function publishBestLinkAndReconcile(
     const countryCode = normalizedCountry(data.countryCode);
     if (countryCode && countryCode !== event.countryCode) patch.countryCode = countryCode;
   }
+  const candidateImage = candidate.score >= 85 && candidate.inspection.data.imageUrl
+    ? candidate.inspection.data.imageUrl
+    : undefined;
+  if (!event.imageUrl && candidateImage) patch.imageUrl = candidateImage;
 
   db.exec('BEGIN IMMEDIATE');
   try {
@@ -161,6 +167,10 @@ export function publishBestLinkAndReconcile(
         best_link_score = ?, best_link_verified_at = ?,
         starts_at = COALESCE(?, starts_at), venue = COALESCE(?, venue),
         city = COALESCE(?, city), country_code = COALESCE(?, country_code),
+        image_url = COALESCE(image_url, ?),
+        image_width = COALESCE(image_width, ?), image_height = COALESCE(image_height, ?),
+        image_attribution = COALESCE(image_attribution, ?),
+        image_source_url = COALESCE(image_source_url, ?),
         data_authority_score = CASE WHEN ? > data_authority_score THEN ? ELSE data_authority_score END,
         data_source_id = CASE WHEN ? >= data_authority_score THEN ? ELSE data_source_id END,
         data_verified_at = CASE WHEN ? >= data_authority_score THEN ? ELSE data_verified_at END,
@@ -170,6 +180,11 @@ export function publishBestLinkAndReconcile(
       candidate.canonicalUrl, candidate.resolvedRole, candidate.sourceId,
       candidate.score, now,
       patch.startsAt ?? null, patch.venue ?? null, patch.city ?? null, patch.countryCode ?? null,
+      candidateImage ?? null,
+      candidate.inspection.data.imageWidth ?? null,
+      candidate.inspection.data.imageHeight ?? null,
+      candidateImage ? `Official media · ${candidate.sourceId}` : null,
+      candidateImage ? candidate.canonicalUrl : null,
       sourceScore, sourceScore, sourceScore, candidate.sourceId, sourceScore, now, now, event.id,
     );
     const changedFields = Object.keys(patch);

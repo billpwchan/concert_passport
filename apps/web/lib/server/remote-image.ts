@@ -3,7 +3,9 @@ import { mkdir, readFile, readdir, rename, stat, unlink, writeFile } from 'node:
 import { dirname, join } from 'node:path';
 import { isAllowedTicketmasterImageUrl } from '@/lib/sources/ticketmaster-client';
 import { isAllowedWikimediaImageUrl } from '@/lib/sources/media/wikimedia';
+import { trustedSourceForUrl } from '@/lib/sources/link-resolution/trusted-sources';
 import type { RemoteMediaSource } from '@/db/media';
+import { isSafeStoredMediaUrl } from './media-url.ts';
 
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_CACHE_BYTES = 512 * 1024 * 1024;
@@ -11,6 +13,10 @@ const CACHE_TTL_MS = 7 * 86_400_000;
 let lastPrunedAt = 0;
 
 type CachedImage = { body: Buffer; contentType: string };
+
+function officialPageMediaAllowed(source: RemoteMediaSource): boolean {
+  return Boolean(trustedSourceForUrl(source.sourceUrl)) && isSafeStoredMediaUrl(source.imageUrl);
+}
 
 function mediaCacheRoot(): string {
   if (process.env.CONCERT_PASSPORT_MEDIA_CACHE_PATH) {
@@ -104,16 +110,26 @@ function imageResponse(image: CachedImage, cacheStatus: 'HIT' | 'MISS'): Respons
 
 export async function proxyRemoteMediaImage(source: RemoteMediaSource): Promise<Response> {
   const allowed = isAllowedTicketmasterImageUrl(source.imageUrl)
-    || isAllowedWikimediaImageUrl(source.imageUrl);
+    || isAllowedWikimediaImageUrl(source.imageUrl)
+    || officialPageMediaAllowed(source);
   if (!allowed) return new Response(null, { status: 404 });
   const cached = await readCachedImage(source.imageUrl);
   if (cached) return imageResponse(cached, 'HIT');
   try {
-    const response = await fetch(source.imageUrl, {
-      headers: { accept: 'image/avif,image/webp,image/jpeg,image/png,image/*' },
-      cache: 'no-store',
-      signal: AbortSignal.timeout(8_000),
-    });
+    let target = source.imageUrl;
+    let response: Response | undefined;
+    for (let redirects = 0; redirects <= 3; redirects += 1) {
+      if (!isSafeStoredMediaUrl(target)) return new Response(null, { status: 404 });
+      response = await fetch(target, {
+        headers: { accept: 'image/avif,image/webp,image/jpeg,image/png,image/*' },
+        cache: 'no-store', redirect: 'manual', signal: AbortSignal.timeout(8_000),
+      });
+      if (response.status < 300 || response.status >= 400) break;
+      const location = response.headers.get('location');
+      if (!location) return new Response(null, { status: 404 });
+      target = new URL(location, target).toString();
+    }
+    if (!response) return new Response(null, { status: 404 });
     const contentType = response.headers.get('content-type') ?? '';
     const declaredSize = Number(response.headers.get('content-length') ?? 0);
     if (!response.ok || !contentType.startsWith('image/') || declaredSize > MAX_IMAGE_BYTES) {

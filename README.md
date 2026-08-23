@@ -87,5 +87,6 @@ swift test
 - [Implementation audit](docs/IMPLEMENTATION_AUDIT.md)
 - [Roadmap](docs/ROADMAP.md)
 - [Original red-team audit](docs/RED_TEAM.md)
+- [v27 ingestion, identity and media red-team](docs/RED_TEAM_V27.md)
 
 Concert Passport is the product name used across all five language systems. Domain, App Store, and trademark clearance remain commercial launch gates.

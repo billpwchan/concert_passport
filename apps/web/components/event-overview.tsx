@@ -32,21 +32,17 @@ export function EventOverview({
   return (
     <div className="page-body event-page">
       <Link className="back-link" href="/atlas">← {t('event.back')}</Link>
-      <section className={`event-hero${event.imageUrl ? ' has-media' : ''}`}>
-        {event.imageUrl ? (
-          <>
-            <Image
-              className="event-hero-image"
-              src={`/api/v1/events/${encodeURIComponent(event.id)}/image`}
-              alt=""
-              fill
-              priority
-              unoptimized
-              sizes="(max-width: 760px) 100vw, 1440px"
-            />
-            <span className="event-hero-scrim" aria-hidden="true" />
-          </>
-        ) : null}
+      <section className="event-hero has-media">
+        <Image
+          className="event-hero-image"
+          src={`/api/v1/events/${encodeURIComponent(event.id)}/image`}
+          alt=""
+          fill
+          priority
+          unoptimized
+          sizes="(max-width: 760px) 100vw, 1440px"
+        />
+        <span className="event-hero-scrim" aria-hidden="true" />
         <div className="event-hero-copy">
           <span className="section-label">{event.countryCode ?? t('event.listing')}</span>
           <h1>{event.artist ?? event.name}</h1>

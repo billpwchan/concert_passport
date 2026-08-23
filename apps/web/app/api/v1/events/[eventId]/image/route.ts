@@ -1,5 +1,6 @@
-import { getEventImageSource } from '@/db/media';
+import { getEventImageSource, getEventVisualFallback } from '@/db/media';
 import { proxyRemoteMediaImage } from '@/lib/server/remote-image';
+import { fallbackVisualResponse } from '@/lib/server/visual-fallback';
 
 export const revalidate = 86_400;
 
@@ -7,6 +8,12 @@ export async function GET(
   _request: Request,
   context: { params: Promise<{ eventId: string }> },
 ): Promise<Response> {
-  const source = getEventImageSource(decodeURIComponent((await context.params).eventId));
-  return source ? proxyRemoteMediaImage(source) : new Response(null, { status: 404 });
+  const eventId = decodeURIComponent((await context.params).eventId);
+  const source = getEventImageSource(eventId);
+  if (source) {
+    const response = await proxyRemoteMediaImage(source);
+    if (response.ok) return response;
+  }
+  const event = getEventVisualFallback(eventId);
+  return event ? fallbackVisualResponse(event) : new Response(null, { status: 404 });
 }

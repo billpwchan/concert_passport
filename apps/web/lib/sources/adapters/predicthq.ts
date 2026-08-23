@@ -27,6 +27,24 @@ function accessToken(): string | undefined {
   return process.env.PREDICTHQ_ACCESS_TOKEN;
 }
 
+function boundedPageLimit(): number {
+  const parsed = Number(process.env.PREDICTHQ_MAX_PAGES_PER_WINDOW ?? 4);
+  return Number.isFinite(parsed) ? Math.max(1, Math.min(10, Math.floor(parsed))) : 4;
+}
+
+async function fetchPredictHqPage(token: string, target: string): Promise<PredictHqResponse> {
+  const url = new URL(target, 'https://api.predicthq.com/v1/events/');
+  if (url.protocol !== 'https:' || url.hostname !== 'api.predicthq.com'
+    || !url.pathname.startsWith('/v1/events')) throw new Error('PredictHQ returned an unsafe pagination URL');
+  const response = await fetch(url, {
+    headers: { accept: 'application/json', authorization: `Bearer ${token}` },
+    cache: 'no-store',
+    signal: AbortSignal.timeout(8_000),
+  });
+  if (!response.ok) throw new Error(`PredictHQ responded ${response.status}`);
+  return response.json() as Promise<PredictHqResponse>;
+}
+
 async function fetchPredictHqWindow(token: string, query: DiscoveryQuery): Promise<PredictHqResponse> {
   const params = new URLSearchParams({ category: 'concerts', limit: '50' });
   if (query.artist) params.set('q', query.artist);
@@ -35,13 +53,21 @@ async function fetchPredictHqWindow(token: string, query: DiscoveryQuery): Promi
   if (query.endDateTime) params.set('start.lte', query.endDateTime);
   params.set('sort', 'start');
 
-  const response = await fetch(`https://api.predicthq.com/v1/events/?${params}`, {
-    headers: { accept: 'application/json', authorization: `Bearer ${token}` },
-    cache: 'no-store',
-    signal: AbortSignal.timeout(8_000),
-  });
-  if (!response.ok) throw new Error(`PredictHQ responded ${response.status}`);
-  return response.json() as Promise<PredictHqResponse>;
+  let target = `https://api.predicthq.com/v1/events/?${params}`;
+  const collected: NonNullable<PredictHqResponse['results']> = [];
+  let count: number | undefined;
+  let overflow = false;
+  let next: string | null | undefined;
+  for (let page = 0; page < boundedPageLimit(); page += 1) {
+    const response = await fetchPredictHqPage(token, target);
+    collected.push(...(response.results ?? []));
+    count ??= response.count;
+    overflow ||= Boolean(response.overflow);
+    next = response.next;
+    if (!next) break;
+    target = next;
+  }
+  return { count, overflow, next, results: collected };
 }
 
 export const predictHqAdapter: EventSourceAdapter = {

@@ -1,7 +1,6 @@
 import {
   finishIngestionRun,
   getFollowedArtists,
-  getUpcomingArtistsMissingMedia,
   recordConnectorRunItems,
   startIngestionRun,
   upsertDiscoveredEvents,
@@ -15,7 +14,6 @@ import {
 } from '@/db/artists';
 import { discoverAcrossSources } from '@/lib/sources/adapters';
 import { selectIngestionTargets } from '@/lib/sources/ingestion-targets';
-import { syncArtistMedia } from '@/lib/sources/media';
 import { resolveMarketArtistCandidates } from '@/lib/sources/artists';
 
 export const dynamic = 'force-dynamic';
@@ -34,7 +32,6 @@ export async function POST(request: Request): Promise<Response> {
 
   const artistTargetLimit = boundedInteger(process.env.INGESTION_ARTIST_TARGETS, 16, 4, 16);
   const artistBatchSize = boundedInteger(process.env.INGESTION_ARTIST_BATCH_SIZE, 4, 1, 6);
-  const mediaBackfillLimit = boundedInteger(process.env.INGESTION_MEDIA_BACKFILL, 8, 0, 16);
   const runId = startIngestionRun('scheduled');
   const followed = getFollowedArtists(4);
   const scheduled = getArtistsDueForIngestion(artistTargetLimit);
@@ -74,16 +71,6 @@ export async function POST(request: Request): Promise<Response> {
         accumulateProviderTotals(result.providers);
         markArtistEventCheck(target.artist, result.events.length);
       }
-      for (const target of batchTargets) {
-        try {
-          await syncArtistMedia(target.artist);
-        } catch (error) {
-          errors.push({
-            provider: 'ticketmaster-media',
-            message: error instanceof Error ? error.message : 'Artist media refresh failed',
-          });
-        }
-      }
     }
     if (sweepMarket) {
       const sweep = await discoverAcrossSources({
@@ -103,21 +90,6 @@ export async function POST(request: Request): Promise<Response> {
         sweep.errors.map((error) => `${error.provider}: ${error.message}`).join('; ') || undefined,
       );
     }
-    const missingMediaArtists = getUpcomingArtistsMissingMedia(mediaBackfillLimit);
-    for (let offset = 0; offset < missingMediaArtists.length; offset += 4) {
-      const mediaBatch = missingMediaArtists.slice(offset, offset + 4);
-      const mediaResults = await Promise.allSettled(
-        mediaBatch.map((artist) => syncArtistMedia(artist, true)),
-      );
-      mediaResults.forEach((result, index) => {
-        if (result.status === 'rejected') {
-          errors.push({
-            provider: 'artist-media',
-            message: `${mediaBatch[index]}: ${result.reason instanceof Error ? result.reason.message : 'Media refresh failed'}`,
-          });
-        }
-      });
-    }
     recordConnectorRunItems(runId, [...providerTotals].map(([connectorId, totals]) => ({ connectorId, ...totals })));
     finishIngestionRun({
       id: runId,
@@ -131,7 +103,6 @@ export async function POST(request: Request): Promise<Response> {
       artistsChecked: targets.length,
       marketSwept: sweepMarket,
       eventsSeen,
-      mediaBackfillArtists: missingMediaArtists.length,
       artistTargetLimit,
       artistBatchSize,
       errors: errors.length,

@@ -18,7 +18,7 @@ test('uses a stable attraction identity for a bounded global Ticketmaster artist
     undefined,
     'K8vZ9172dB7',
   );
-  assert.equal(queries.length, 2);
+  assert.equal(queries.length, 3);
   assert.ok(queries.every((query) => query.get('attractionId') === 'K8vZ9172dB7'));
   assert.ok(queries.every((query) => !query.has('keyword') && !query.has('countryCode')));
 });

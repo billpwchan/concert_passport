@@ -159,7 +159,7 @@ export function AtlasExplorer({
         accent: 'var(--accent)',
         latitude: event.latitude,
         longitude: event.longitude,
-        imagePath: event.imageUrl ? `/api/v1/events/${encodeURIComponent(event.id)}/image` : undefined,
+        imagePath: `/api/v1/events/${encodeURIComponent(event.id)}/image`,
       })),
     [market, savedEvents, t, travelWindow],
   );
@@ -180,9 +180,9 @@ export function AtlasExplorer({
       accent: event.bestLinkRole ? 'var(--accent)' : 'var(--positive)',
       latitude: event.latitude,
       longitude: event.longitude,
-      imagePath: event.imageUrl && event.canonicalId
+      imagePath: event.canonicalId
         ? `/api/v1/events/${encodeURIComponent(event.canonicalId)}/image`
-        : undefined,
+        : `/api/v1/artists/${encodeURIComponent((event.artist ?? artist.trim()) || event.name)}/image`,
     })),
     [artist, liveEvents, market, t],
   );
@@ -205,7 +205,7 @@ export function AtlasExplorer({
         accent: event.bestLinkRole ? 'var(--accent)' : 'var(--positive)',
         latitude: event.latitude,
         longitude: event.longitude,
-        imagePath: event.imageUrl ? `/api/v1/events/${encodeURIComponent(event.id)}/image` : undefined,
+        imagePath: `/api/v1/events/${encodeURIComponent(event.id)}/image`,
       })),
     [catalogEvents, savedEvents, t],
   );

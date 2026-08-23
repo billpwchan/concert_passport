@@ -48,7 +48,7 @@ export function SavedShowsDirectory({ events }: { events: SavedEventRecord[] }) 
       venue: editorialMatch?.venue ?? event.venue ?? '',
       startsAt: event.startsAt,
       dateLabel: editorialMatch?.dateLabel ?? new Intl.DateTimeFormat(dateLocale, { day: '2-digit', month: 'short', timeZone: event.timezone ?? 'UTC' }).format(new Date(event.startsAt)).toUpperCase(),
-      image: editorialMatch?.image ?? (event.imageUrl ? `/api/v1/events/${encodeURIComponent(event.id)}/image` : ''),
+      image: editorialMatch?.image ?? `/api/v1/events/${encodeURIComponent(event.id)}/image`,
       href: editorialMatch?.href ?? target.href,
       external: editorialMatch?.external ?? target.external,
     };
