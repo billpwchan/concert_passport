@@ -1,5 +1,5 @@
 import { discoverAcrossSources, eventSourceAdapters } from '@/lib/sources/adapters';
-import { upsertDiscoveredEvents } from '@/db/events';
+import { getCanonicalEvent, upsertDiscoveredEvents } from '@/db/events';
 import { DiscoveryInputError, normalizeDiscoveryQuery } from '@/lib/sources/query';
 import { discoverRateLimit } from '@/lib/server/rate-limit';
 import { syncArtistMedia } from '@/lib/sources/media';
@@ -72,9 +72,13 @@ export async function GET(request: Request): Promise<Response> {
   }
 
   const acceptedEvents = query.artist ? result.events : retainKnownKpopEvents(result.events);
+  const storedEvents = upsertDiscoveredEvents(acceptedEvents);
+  const canonicalEvents = [...new Set(storedEvents.map((event) => event.canonicalId).filter(Boolean))]
+    .map((id) => getCanonicalEvent(id!))
+    .filter((event) => Boolean(event));
   return Response.json({
     ...result,
-    events: upsertDiscoveredEvents(acceptedEvents),
+    events: canonicalEvents,
     artistMedia,
     connectors: eventSourceAdapters.map((adapter) => adapter.health()),
     generatedAt: new Date().toISOString(),

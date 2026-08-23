@@ -91,6 +91,46 @@ test('retains source provenance and versions only material event changes', async
   assert.deepEqual(JSON.parse(version.changedFields), ['startsAt']);
 });
 
+test('merges the same show across providers while retaining both source records', async () => {
+  const { getDb } = await import('../db/index.ts');
+  const { upsertDiscoveredEvents } = await import('../db/events.ts');
+  const ticketmaster = {
+    provider: 'ticketmaster-discovery', providerEventId: 'tm-bts-melbourne',
+    name: "BTS WORLD TOUR 'ARIRANG' IN MELBOURNE", artist: 'BTS',
+    startsAt: '2027-02-10T06:00:00Z', timezone: 'Australia/Melbourne',
+    venue: 'Marvel Stadium', city: 'Docklands', countryCode: 'AU',
+    officialUrl: 'https://www.ticketmaster.com.au/bts-melbourne',
+    confidence: 'official' as const, bestLinkUrl: 'https://www.ticketmaster.com.au/bts-melbourne',
+    bestLinkRole: 'ticket' as const, bestLinkSource: 'ticketmaster-discovery', bestLinkScore: 100,
+  };
+  const liveNation = {
+    provider: 'livenation-tour', providerEventId: 'intl_bts_melbourne',
+    name: 'BTS WORLD TOUR ‘ARIRANG’ IN MELBOURNE', artist: 'BTS',
+    startsAt: '2027-02-10T20:00:00+11:00', timezone: 'Australia/Sydney',
+    venue: 'Marvel Stadium', city: 'Melbourne', countryCode: 'AU',
+    officialUrl: 'https://www.livenation.com/event/intl_bts_melbourne/bts-melbourne',
+    confidence: 'verified' as const, bestLinkUrl: 'https://www.livenation.com/event/intl_bts_melbourne/bts-melbourne',
+    bestLinkRole: 'event' as const, bestLinkSource: 'livenation', bestLinkScore: 94,
+  };
+  const first = upsertDiscoveredEvents([ticketmaster])[0];
+  const second = upsertDiscoveredEvents([liveNation])[0];
+  assert.ok(first.canonicalId);
+  const canonicalId = first.canonicalId;
+  assert.equal(second.canonicalId, canonicalId);
+  assert.equal((getDb().prepare(`
+    SELECT COUNT(*) AS count FROM canonical_events WHERE artist = 'BTS' AND venue = 'Marvel Stadium'
+  `).get() as { count: number }).count, 1);
+  assert.equal((getDb().prepare(`
+    SELECT COUNT(*) AS count FROM event_source_links WHERE event_id = ?
+  `).get(canonicalId) as { count: number }).count, 2);
+  const stored = getDb().prepare(`
+    SELECT official_url AS officialUrl, best_link_role AS bestLinkRole
+    FROM canonical_events WHERE id = ?
+  `).get(canonicalId) as { officialUrl: string; bestLinkRole: string };
+  assert.equal(stored.officialUrl, ticketmaster.officialUrl);
+  assert.equal(stored.bestLinkRole, 'ticket');
+});
+
 test('quarantines a media asset reused across different artist identities', async () => {
   const { getDb } = await import('../db/index.ts');
   const { getArtistMedia, upsertArtistMedia } = await import('../db/media.ts');

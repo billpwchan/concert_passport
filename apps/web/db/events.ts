@@ -45,6 +45,29 @@ type EventSnapshot = {
   imageFallback: number;
 };
 
+type ExistingEventSnapshot = EventSnapshot & {
+  id: string;
+  provider: string;
+  providerEventId: string;
+  dataAuthorityScore: number;
+};
+
+function normalizedMergeField(value: string | null | undefined): string {
+  return (value ?? '').normalize('NFKC').toLocaleLowerCase('en-US')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
+function isSameCrossProviderEvent(existing: ExistingEventSnapshot, incoming: DiscoveredEvent): boolean {
+  const timeDifference = Math.abs(Date.parse(existing.startsAt) - Date.parse(incoming.startsAt));
+  if (!Number.isFinite(timeDifference) || timeDifference > 12 * 60 * 60_000) return false;
+  const sameVenue = Boolean(incoming.venue && existing.venue
+    && normalizedMergeField(incoming.venue) === normalizedMergeField(existing.venue));
+  const sameCityAndName = Boolean(incoming.city && existing.city
+    && normalizedMergeField(incoming.city) === normalizedMergeField(existing.city)
+    && normalizedMergeField(incoming.name) === normalizedMergeField(existing.name));
+  return sameVenue || sameCityAndName;
+}
+
 const snapshotFields: Array<keyof EventSnapshot> = [
   'name', 'artist', 'startsAt', 'timezone', 'venue', 'city', 'countryCode',
   'latitude', 'longitude', 'officialUrl', 'confidence',
@@ -83,7 +106,8 @@ export function upsertDiscoveredEvents(events: DiscoveredEvent[]): DiscoveredEve
   const db = getDb();
   const now = Date.now();
   const existingStatement = db.prepare(`
-    SELECT name, artist, starts_at AS startsAt, timezone, venue, city,
+    SELECT id, provider, provider_event_id AS providerEventId,
+      name, artist, starts_at AS startsAt, timezone, venue, city,
       country_code AS countryCode, latitude, longitude, official_url AS officialUrl,
       confidence, best_link_url AS bestLinkUrl, best_link_role AS bestLinkRole,
       best_link_source AS bestLinkSource, best_link_score AS bestLinkScore,
@@ -93,6 +117,22 @@ export function upsertDiscoveredEvents(events: DiscoveredEvent[]): DiscoveredEve
       image_height AS imageHeight, image_attribution AS imageAttribution,
       image_source_url AS imageSourceUrl, image_fallback AS imageFallback
     FROM canonical_events WHERE provider = ? AND provider_event_id = ?
+  `);
+  const crossProviderStatement = db.prepare(`
+    SELECT id, provider, provider_event_id AS providerEventId,
+      name, artist, starts_at AS startsAt, timezone, venue, city,
+      country_code AS countryCode, latitude, longitude, official_url AS officialUrl,
+      confidence, best_link_url AS bestLinkUrl, best_link_role AS bestLinkRole,
+      best_link_source AS bestLinkSource, best_link_score AS bestLinkScore,
+      best_link_verified_at AS bestLinkVerifiedAt,
+      data_authority_score AS dataAuthorityScore,
+      image_url AS imageUrl, image_width AS imageWidth,
+      image_height AS imageHeight, image_attribution AS imageAttribution,
+      image_source_url AS imageSourceUrl, image_fallback AS imageFallback
+    FROM canonical_events
+    WHERE provider <> ? AND lower(trim(artist)) = lower(trim(?))
+      AND country_code = ? AND substr(starts_at, 1, 10) = ?
+    ORDER BY data_authority_score DESC LIMIT 12
   `);
   const statement = db.prepare(`
     INSERT INTO canonical_events
@@ -113,8 +153,8 @@ export function upsertDiscoveredEvents(events: DiscoveredEvent[]): DiscoveredEve
       country_code = CASE WHEN excluded.data_authority_score >= canonical_events.data_authority_score THEN excluded.country_code ELSE canonical_events.country_code END,
       latitude = CASE WHEN excluded.data_authority_score >= canonical_events.data_authority_score THEN excluded.latitude ELSE canonical_events.latitude END,
       longitude = CASE WHEN excluded.data_authority_score >= canonical_events.data_authority_score THEN excluded.longitude ELSE canonical_events.longitude END,
-      official_url = excluded.official_url,
-      confidence = excluded.confidence,
+      official_url = CASE WHEN excluded.data_authority_score >= canonical_events.data_authority_score THEN excluded.official_url ELSE canonical_events.official_url END,
+      confidence = CASE WHEN excluded.data_authority_score >= canonical_events.data_authority_score THEN excluded.confidence ELSE canonical_events.confidence END,
       best_link_url = CASE
         WHEN excluded.best_link_score >= COALESCE(canonical_events.best_link_score, -1) THEN excluded.best_link_url
         ELSE canonical_events.best_link_url END,
@@ -187,9 +227,17 @@ export function upsertDiscoveredEvents(events: DiscoveredEvent[]): DiscoveredEve
     for (const incomingEvent of events) {
       const observedArtist = observeDiscoveredEventArtist(incomingEvent);
       const event = observedArtist ? { ...incomingEvent, artist: observedArtist } : incomingEvent;
-      const id = `${event.provider}:${event.providerEventId}`;
       const incoming = eventSnapshot(event);
-      const previous = existingStatement.get(event.provider, event.providerEventId) as (EventSnapshot & { dataAuthorityScore: number }) | undefined;
+      const exact = existingStatement.get(event.provider, event.providerEventId) as ExistingEventSnapshot | undefined;
+      const crossProvider = !exact && event.artist && event.countryCode
+        ? (crossProviderStatement.all(
+            event.provider, event.artist, event.countryCode, event.startsAt.slice(0, 10),
+          ) as ExistingEventSnapshot[]).find((candidate) => isSameCrossProviderEvent(candidate, event))
+        : undefined;
+      const previous = exact ?? crossProvider;
+      const id = previous?.id ?? `${event.provider}:${event.providerEventId}`;
+      const canonicalProvider = previous?.provider ?? event.provider;
+      const canonicalProviderEventId = previous?.providerEventId ?? event.providerEventId;
       const incomingAuthority = event.confidence === 'official' ? 100 : event.confidence === 'verified' ? 75 : 40;
       const preserveAuthoritativeData = Boolean(previous && previous.dataAuthorityScore > incomingAuthority);
       const next = previous ? {
@@ -204,6 +252,8 @@ export function upsertDiscoveredEvents(events: DiscoveredEvent[]): DiscoveredEve
           countryCode: previous.countryCode,
           latitude: previous.latitude,
           longitude: previous.longitude,
+          officialUrl: previous.officialUrl,
+          confidence: previous.confidence,
         } : {}),
         imageUrl: incoming.imageUrl ?? previous.imageUrl,
         imageWidth: incoming.imageUrl ? incoming.imageWidth : previous.imageWidth,
@@ -221,7 +271,7 @@ export function upsertDiscoveredEvents(events: DiscoveredEvent[]): DiscoveredEve
         ? snapshotFields.filter((field) => previous[field] !== next[field])
         : snapshotFields;
       statement.run(
-        id, event.provider, event.providerEventId, event.name, event.artist ?? null,
+        id, canonicalProvider, canonicalProviderEventId, event.name, event.artist ?? null,
         event.startsAt, event.timezone ?? null, event.venue ?? null, event.city ?? null,
         event.countryCode ?? null, event.latitude ?? null, event.longitude ?? null,
         event.officialUrl, event.confidence, next.imageUrl, next.imageWidth, next.imageHeight,
