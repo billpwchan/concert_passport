@@ -61,6 +61,11 @@ function normalizedMergeField(value: string | null | undefined): string {
     .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 }
 
+function isEndOfDayPlaceholder(startsAt: string): boolean {
+  // Live Nation uses 23:59 local when a listing has a date but no published show time.
+  return /T23:59(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/u.test(startsAt);
+}
+
 function isSameCrossProviderEvent(existing: ExistingEventSnapshot, incoming: DiscoveredEvent): boolean {
   const timeDifference = Math.abs(Date.parse(existing.startsAt) - Date.parse(incoming.startsAt));
   if (!Number.isFinite(timeDifference) || timeDifference > 12 * 60 * 60_000) return false;
@@ -75,8 +80,17 @@ function isSameCrossProviderEvent(existing: ExistingEventSnapshot, incoming: Dis
   const compatibleName = existingName === incomingName
     || (Math.min(existingName.length, incomingName.length) >= 4
       && (existingName.includes(incomingName) || incomingName.includes(existingName)));
+  const genericArtistTitle = Boolean(incoming.artist && (
+    existingName === normalizedMergeField(incoming.artist)
+    || incomingName === normalizedMergeField(incoming.artist)
+  ));
+  const locationDoesNotConflict = !incoming.city || !existing.city
+    || normalizedMergeField(incoming.city) === normalizedMergeField(existing.city);
+  const hasPlaceholderTime = isEndOfDayPlaceholder(existing.startsAt)
+    || isEndOfDayPlaceholder(incoming.startsAt);
   return sameInstant
-    || (timeDifference <= 4 * 60 * 60_000 && compatibleName && (sameVenue || sameCityAndName));
+    || (timeDifference <= 4 * 60 * 60_000 && compatibleName && (sameVenue || sameCityAndName))
+    || (hasPlaceholderTime && locationDoesNotConflict && (compatibleName || genericArtistTitle));
 }
 
 function reconcileUpcomingCrossProviderEvents(
@@ -119,9 +133,19 @@ function reconcileUpcomingCrossProviderEvents(
         winners.push(candidate);
         continue;
       }
+      const preferCandidateDetails = candidate.provider === 'livenation-tour'
+        && isEndOfDayPlaceholder(candidate.startsAt)
+        && !isEndOfDayPlaceholder(winner.startsAt);
+      const mergedName = preferCandidateDetails && candidate.name ? candidate.name : winner.name;
+      const mergedVenue = preferCandidateDetails && candidate.venue
+        ? candidate.venue : (winner.venue ?? candidate.venue);
+      const mergedCity = preferCandidateDetails && candidate.city
+        ? candidate.city : (winner.city ?? candidate.city);
+      const mergedOfficialUrl = winner.officialUrl.startsWith('/') && candidate.officialUrl.startsWith('http')
+        ? candidate.officialUrl : winner.officialUrl;
       db.prepare(`
         UPDATE canonical_events SET
-          venue = COALESCE(venue, ?), city = COALESCE(city, ?),
+          name = ?, venue = ?, city = ?, official_url = ?,
           latitude = COALESCE(latitude, ?), longitude = COALESCE(longitude, ?),
           image_url = COALESCE(image_url, ?), image_width = COALESCE(image_width, ?),
           image_height = COALESCE(image_height, ?),
@@ -130,7 +154,8 @@ function reconcileUpcomingCrossProviderEvents(
           last_seen_at = MAX(last_seen_at, ?), updated_at = ?
         WHERE id = ?
       `).run(
-        candidate.venue, candidate.city, candidate.latitude, candidate.longitude,
+        mergedName, mergedVenue, mergedCity, mergedOfficialUrl,
+        candidate.latitude, candidate.longitude,
         candidate.imageUrl, candidate.imageWidth, candidate.imageHeight,
         candidate.imageAttribution, candidate.imageSourceUrl, now, now, winner.id,
       );
@@ -342,6 +367,10 @@ export function upsertDiscoveredEvents(events: DiscoveredEvent[]): DiscoveredEve
       const canonicalProviderEventId = previous?.providerEventId ?? event.providerEventId;
       const incomingAuthority = event.confidence === 'official' ? 100 : event.confidence === 'verified' ? 75 : 40;
       const preserveAuthoritativeData = Boolean(previous && previous.dataAuthorityScore > incomingAuthority);
+      const preferIncomingPlaceholderDetails = Boolean(previous
+        && event.provider === 'livenation-tour'
+        && isEndOfDayPlaceholder(event.startsAt)
+        && !isEndOfDayPlaceholder(previous.startsAt));
       const next = previous ? {
         ...incoming,
         ...(preserveAuthoritativeData ? {
@@ -369,6 +398,15 @@ export function upsertDiscoveredEvents(events: DiscoveredEvent[]): DiscoveredEve
         bestLinkScore: incoming.bestLinkScore ?? previous.bestLinkScore,
         bestLinkVerifiedAt: incoming.bestLinkVerifiedAt ?? previous.bestLinkVerifiedAt,
       } : incoming;
+      if (previous && preferIncomingPlaceholderDetails) {
+        // Keep the exact timestamp from the higher-authority record, while accepting
+        // the promoter's richer title and venue metadata from its date-only listing.
+        next.name = event.name || previous.name;
+        next.venue = event.venue ?? previous.venue;
+        next.city = event.city ?? previous.city;
+        next.officialUrl = previous.officialUrl.startsWith('/') && event.officialUrl.startsWith('http')
+          ? event.officialUrl : previous.officialUrl;
+      }
       const changedFields = previous
         ? snapshotFields.filter((field) => previous[field] !== next[field])
         : snapshotFields;
@@ -384,6 +422,11 @@ export function upsertDiscoveredEvents(events: DiscoveredEvent[]): DiscoveredEve
         event.provider, event.confidence === 'official' ? now : null,
         now, now, now,
       );
+      if (preferIncomingPlaceholderDetails) {
+        db.prepare(`
+          UPDATE canonical_events SET name = ?, venue = ?, city = ?, official_url = ? WHERE id = ?
+        `).run(next.name, next.venue, next.city, next.officialUrl, id);
+      }
       if (!previous || changedFields.length) {
         versionStatement.run(
           crypto.randomUUID(), id, event.provider, previous ? 'changed' : 'discovered',

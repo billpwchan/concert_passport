@@ -41,3 +41,17 @@ test('does not leak calendar entries into an unrelated city search', async () =>
   });
   assert.deepEqual(events, []);
 });
+
+test('preserves each officially published Taipei performance time', async () => {
+  const events = await officialCalendarAdapter.discover({
+    artist: 'IVE',
+    city: 'Taipei',
+    startDateTime: '2026-09-11T00:00:00Z',
+    endDateTime: '2026-09-13T23:59:59Z',
+  });
+  assert.deepEqual(events.map((event) => event.startsAt), [
+    '2026-09-11T19:00:00+08:00',
+    '2026-09-12T18:00:00+08:00',
+    '2026-09-13T18:00:00+08:00',
+  ]);
+});

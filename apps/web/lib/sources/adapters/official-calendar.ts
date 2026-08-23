@@ -5,6 +5,31 @@ type OfficialCalendarEvent = Omit<DiscoveredEvent, 'provider' | 'confidence'>;
 
 const officialCalendar: OfficialCalendarEvent[] = [
   {
+    providerEventId: 'itzy-taipei-2026-09-05',
+    name: 'ITZY 3RD WORLD TOUR <TUNNEL VISION> in TAIPEI',
+    artist: 'ITZY', startsAt: '2026-09-05T18:00:00+08:00', timezone: 'Asia/Taipei',
+    venue: 'Taipei Arena', city: 'Taipei', countryCode: 'TW',
+    officialUrl: 'https://tixcraft.com/activity/detail/26_itzytpe',
+  },
+  ...[
+    { day: '11', time: '19:00' },
+    { day: '12', time: '18:00' },
+    { day: '13', time: '18:00' },
+  ].map(({ day, time }) => ({
+    providerEventId: `ive-taipei-2026-09-${day}`,
+    name: 'IVE WORLD TOUR <SHOW WHAT I AM> IN TAIPEI',
+    artist: 'IVE', startsAt: `2026-09-${day}T${time}:00+08:00`, timezone: 'Asia/Taipei',
+    venue: 'Taipei Arena', city: 'Taipei', countryCode: 'TW',
+    officialUrl: 'https://tixcraft.com/activity/detail/26_ive',
+  })),
+  {
+    providerEventId: 'mamamoo-melbourne-2026-09-22',
+    name: 'MAMAMOO 2026 WORLD TOUR <4WARD> in MELBOURNE',
+    artist: 'MAMAMOO', startsAt: '2026-09-22T19:00:00+10:00', timezone: 'Australia/Melbourne',
+    venue: 'John Cain Arena', city: 'Melbourne', countryCode: 'AU',
+    officialUrl: 'https://premier.ticketek.com.au/shows/show.aspx?eg=MMLNA&ep=MMLNA&sh=OAMOFWM26',
+  },
+  {
     providerEventId: 'bts-kaohsiung-2026-11-22',
     name: "BTS WORLD TOUR 'ARIRANG' IN KAOHSIUNG",
     artist: 'BTS', startsAt: '2026-11-22T19:00:00+08:00', timezone: 'Asia/Taipei',

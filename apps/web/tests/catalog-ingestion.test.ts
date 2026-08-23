@@ -194,6 +194,59 @@ test('reconciles title variants at the same venue and exact same-provider duplic
   `).get() as { count: number }).count, 1);
 });
 
+test('merges promoter end-of-day placeholders without losing the verified show time', async () => {
+  const { getDb } = await import('../db/index.ts');
+  const { upsertDiscoveredEvents } = await import('../db/events.ts');
+  upsertDiscoveredEvents([{
+    provider: 'predicthq', providerEventId: 'phq-placeholder-merge',
+    name: 'MAMAMOO', artist: 'MAMAMOO', startsAt: '2026-09-25T10:00:00Z',
+    timezone: 'Australia/Sydney', venue: 'Darling Harbour Theatre at ICC Sydney',
+    countryCode: 'AU', officialUrl: '/events/phq-placeholder-merge', confidence: 'official',
+  }]);
+  upsertDiscoveredEvents([{
+    provider: 'livenation-tour', providerEventId: 'ln-placeholder-merge',
+    name: 'MAMAMOO 2026 WORLD TOUR <4WARD> in SYDNEY', artist: 'MAMAMOO',
+    startsAt: '2026-09-25T23:59:00+10:00', timezone: 'Australia/Sydney',
+    venue: 'TikTok Entertainment Centre', city: 'Sydney', countryCode: 'AU',
+    officialUrl: 'https://www.livenation.com/event/mamamoo-sydney', confidence: 'verified',
+  }]);
+  const rows = getDb().prepare(`
+    SELECT name, starts_at AS startsAt, venue, city, official_url AS officialUrl
+    FROM canonical_events
+    WHERE provider_event_id IN ('phq-placeholder-merge', 'ln-placeholder-merge')
+  `).all() as unknown as Array<{
+    name: string; startsAt: string; venue: string; city: string; officialUrl: string;
+  }>;
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].startsAt, '2026-09-25T10:00:00Z');
+  assert.equal(rows[0].venue, 'TikTok Entertainment Centre');
+  assert.equal(rows[0].city, 'Sydney');
+  assert.match(rows[0].name, /WORLD TOUR/);
+  assert.equal(rows[0].officialUrl, 'https://www.livenation.com/event/mamamoo-sydney');
+});
+
+test('keeps distinct same-day performances when neither time is a placeholder', async () => {
+  const { getDb } = await import('../db/index.ts');
+  const { upsertDiscoveredEvents } = await import('../db/events.ts');
+  const common = {
+    provider: 'predicthq', artist: 'XLOV', timezone: 'Asia/Singapore',
+    countryCode: 'SG', confidence: 'reported' as const,
+  };
+  upsertDiscoveredEvents([{
+    ...common, providerEventId: 'xlov-matinee', name: 'XLOV ASIA TOUR',
+    startsAt: '2026-10-01T11:00:00Z', venue: 'The Star Theatre',
+    officialUrl: '/events/xlov-matinee',
+  }, {
+    ...common, providerEventId: 'xlov-evening', name: 'XLOV ASIA TOUR',
+    startsAt: '2026-10-01T11:30:00Z', venue: 'The Star Performing Arts Centre',
+    officialUrl: '/events/xlov-evening',
+  }]);
+  assert.equal((getDb().prepare(`
+    SELECT COUNT(*) AS count FROM canonical_events
+    WHERE provider_event_id IN ('xlov-matinee', 'xlov-evening')
+  `).get() as { count: number }).count, 2);
+});
+
 test('quarantines a media asset reused across different artist identities', async () => {
   const { getDb } = await import('../db/index.ts');
   const { getArtistMedia, upsertArtistMedia } = await import('../db/media.ts');
