@@ -131,6 +131,41 @@ test('merges the same show across providers while retaining both source records'
   assert.equal(stored.bestLinkRole, 'ticket');
 });
 
+test('automatically reconciles legacy duplicates after a provider corrects its time', async () => {
+  const { getDb } = await import('../db/index.ts');
+  const { upsertDiscoveredEvents } = await import('../db/events.ts');
+  const common = {
+    name: "NCT 127 5TH TOUR 'NEO CITY : SINGAPORE - THE REDLINE'",
+    artist: 'NCT 127', timezone: 'Asia/Singapore', countryCode: 'SG',
+  };
+  upsertDiscoveredEvents([{
+    ...common, provider: 'ticketmaster-discovery', providerEventId: 'tm-nct-legacy',
+    startsAt: '2026-10-18T11:00:00Z', venue: 'Singapore Indoor Stadium', city: 'Singapore',
+    officialUrl: 'https://ticketmaster.sg/nct-legacy', confidence: 'official',
+  }]);
+  upsertDiscoveredEvents([{
+    ...common, provider: 'predicthq', providerEventId: 'phq-nct-legacy',
+    startsAt: '2026-10-18T15:30:00Z', city: 'Singapore',
+    officialUrl: '/events/phq-nct-legacy', confidence: 'reported',
+  }]);
+  assert.equal((getDb().prepare(`
+    SELECT COUNT(*) AS count FROM canonical_events WHERE artist = 'NCT 127'
+      AND provider_event_id IN ('tm-nct-legacy', 'phq-nct-legacy')
+  `).get() as { count: number }).count, 2);
+  upsertDiscoveredEvents([{
+    ...common, provider: 'predicthq', providerEventId: 'phq-nct-legacy',
+    startsAt: '2026-10-18T11:00:00Z', city: 'Singapore',
+    officialUrl: '/events/phq-nct-legacy', confidence: 'reported',
+  }]);
+  assert.equal((getDb().prepare(`
+    SELECT COUNT(*) AS count FROM canonical_events WHERE artist = 'NCT 127'
+      AND provider_event_id IN ('tm-nct-legacy', 'phq-nct-legacy')
+  `).get() as { count: number }).count, 1);
+  assert.equal((getDb().prepare(`
+    SELECT COUNT(*) AS count FROM event_versions WHERE change_type = 'entity_merged'
+  `).get() as { count: number }).count >= 1, true);
+});
+
 test('quarantines a media asset reused across different artist identities', async () => {
   const { getDb } = await import('../db/index.ts');
   const { getArtistMedia, upsertArtistMedia } = await import('../db/media.ts');

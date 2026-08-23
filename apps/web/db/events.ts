@@ -60,12 +60,105 @@ function normalizedMergeField(value: string | null | undefined): string {
 function isSameCrossProviderEvent(existing: ExistingEventSnapshot, incoming: DiscoveredEvent): boolean {
   const timeDifference = Math.abs(Date.parse(existing.startsAt) - Date.parse(incoming.startsAt));
   if (!Number.isFinite(timeDifference) || timeDifference > 12 * 60 * 60_000) return false;
+  const sameInstant = timeDifference <= 5 * 60_000;
   const sameVenue = Boolean(incoming.venue && existing.venue
     && normalizedMergeField(incoming.venue) === normalizedMergeField(existing.venue));
   const sameCityAndName = Boolean(incoming.city && existing.city
     && normalizedMergeField(incoming.city) === normalizedMergeField(existing.city)
     && normalizedMergeField(incoming.name) === normalizedMergeField(existing.name));
-  return sameVenue || sameCityAndName;
+  const sameName = normalizedMergeField(incoming.name) === normalizedMergeField(existing.name);
+  return sameInstant || (timeDifference <= 4 * 60 * 60_000 && sameName && (sameVenue || sameCityAndName));
+}
+
+function reconcileUpcomingCrossProviderEvents(
+  db: ReturnType<typeof getDb>,
+  now: number,
+): Map<string, string> {
+  const rows = db.prepare(`
+    SELECT id, provider, provider_event_id AS providerEventId,
+      name, artist, starts_at AS startsAt, timezone, venue, city,
+      country_code AS countryCode, latitude, longitude, official_url AS officialUrl,
+      confidence, best_link_url AS bestLinkUrl, best_link_role AS bestLinkRole,
+      best_link_source AS bestLinkSource, best_link_score AS bestLinkScore,
+      best_link_verified_at AS bestLinkVerifiedAt,
+      data_authority_score AS dataAuthorityScore,
+      image_url AS imageUrl, image_width AS imageWidth,
+      image_height AS imageHeight, image_attribution AS imageAttribution,
+      image_source_url AS imageSourceUrl, image_fallback AS imageFallback
+    FROM canonical_events
+    WHERE artist IS NOT NULL AND country_code IS NOT NULL
+      AND datetime(starts_at) >= datetime('now')
+    ORDER BY data_authority_score DESC, COALESCE(best_link_score, -1) DESC,
+      CASE WHEN provider = 'ticketmaster-discovery' THEN 0 ELSE 1 END,
+      first_seen_at ASC
+  `).all() as unknown as ExistingEventSnapshot[];
+  const groups = new Map<string, ExistingEventSnapshot[]>();
+  for (const row of rows) {
+    const key = `${normalizedMergeField(row.artist)}|${row.countryCode}|${row.startsAt.slice(0, 10)}`;
+    groups.set(key, [...(groups.get(key) ?? []), row]);
+  }
+
+  const redirects = new Map<string, string>();
+  for (const group of groups.values()) {
+    const winners: ExistingEventSnapshot[] = [];
+    for (const candidate of group) {
+      const winner = winners.find((existing) => (
+        existing.provider !== candidate.provider
+        && isSameCrossProviderEvent(existing, candidate as unknown as DiscoveredEvent)
+      ));
+      if (!winner) {
+        winners.push(candidate);
+        continue;
+      }
+      db.prepare(`
+        UPDATE canonical_events SET
+          venue = COALESCE(venue, ?), city = COALESCE(city, ?),
+          latitude = COALESCE(latitude, ?), longitude = COALESCE(longitude, ?),
+          image_url = COALESCE(image_url, ?), image_width = COALESCE(image_width, ?),
+          image_height = COALESCE(image_height, ?),
+          image_attribution = COALESCE(image_attribution, ?),
+          image_source_url = COALESCE(image_source_url, ?),
+          last_seen_at = MAX(last_seen_at, ?), updated_at = ?
+        WHERE id = ?
+      `).run(
+        candidate.venue, candidate.city, candidate.latitude, candidate.longitude,
+        candidate.imageUrl, candidate.imageWidth, candidate.imageHeight,
+        candidate.imageAttribution, candidate.imageSourceUrl, now, now, winner.id,
+      );
+      db.prepare(`
+        INSERT OR IGNORE INTO saved_events (user_id, event_id, created_at)
+        SELECT user_id, ?, created_at FROM saved_events WHERE event_id = ?
+      `).run(winner.id, candidate.id);
+      db.prepare('DELETE FROM saved_events WHERE event_id = ?').run(candidate.id);
+      db.prepare(`
+        DELETE FROM event_source_links WHERE event_id = ? AND EXISTS (
+          SELECT 1 FROM event_source_links winner
+          WHERE winner.event_id = ? AND winner.source_id = event_source_links.source_id
+            AND winner.source_event_id = event_source_links.source_event_id
+        )
+      `).run(candidate.id, winner.id);
+      db.prepare('UPDATE event_source_links SET event_id = ? WHERE event_id = ?').run(winner.id, candidate.id);
+      db.prepare(`
+        DELETE FROM event_link_evidence WHERE event_id = ? AND EXISTS (
+          SELECT 1 FROM event_link_evidence winner
+          WHERE winner.event_id = ? AND winner.canonical_url = event_link_evidence.canonical_url
+        )
+      `).run(candidate.id, winner.id);
+      db.prepare('UPDATE event_link_evidence SET event_id = ? WHERE event_id = ?').run(winner.id, candidate.id);
+      db.prepare('UPDATE event_versions SET event_id = ? WHERE event_id = ?').run(winner.id, candidate.id);
+      db.prepare(`
+        INSERT INTO event_versions
+          (id, event_id, provider, change_type, changed_fields_json, snapshot_json, observed_at)
+        VALUES (?, ?, ?, 'entity_merged', '[]', ?, ?)
+      `).run(
+        crypto.randomUUID(), winner.id, candidate.provider,
+        JSON.stringify({ mergedEventId: candidate.id, sourceProvider: candidate.provider }), now,
+      );
+      db.prepare('DELETE FROM canonical_events WHERE id = ?').run(candidate.id);
+      redirects.set(candidate.id, winner.id);
+    }
+  }
+  return redirects;
 }
 
 const snapshotFields: Array<keyof EventSnapshot> = [
@@ -320,8 +413,12 @@ export function upsertDiscoveredEvents(events: DiscoveredEvent[]): DiscoveredEve
         bestLinkVerifiedAt: next.bestLinkVerifiedAt ? new Date(next.bestLinkVerifiedAt).toISOString() : undefined,
       });
     }
+    const redirects = reconcileUpcomingCrossProviderEvents(db, now);
     db.exec('COMMIT');
-    return normalized;
+    return normalized.map((event) => ({
+      ...event,
+      canonicalId: redirects.get(event.canonicalId ?? '') ?? event.canonicalId,
+    }));
   } catch (error) {
     db.exec('ROLLBACK');
     throw error;
