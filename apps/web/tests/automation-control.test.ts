@@ -27,6 +27,25 @@ test('applies versioned migrations once and enforces scheduler leases', async ()
   assert.ok(claimScheduledJob('artist_media_refresh', 100, 3_101));
 });
 
+test('returns the persisted scheduler outcome to the isolated worker', async () => {
+  process.env.INGESTION_CRON_SECRET = 'test-scheduler-secret';
+  try {
+    const { runScheduledRoute } = await import('../lib/server/scheduled-job.ts');
+    const response = await runScheduledRoute(
+      new Request('http://internal.test/job', {
+        method: 'POST',
+        headers: { authorization: 'Bearer test-scheduler-secret' },
+      }),
+      { jobName: 'partial-test-job', leaseMs: 60_000, failureMessage: 'failed' },
+      async () => ({ body: { accepted: 3 }, outcome: 'partial' }),
+    );
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { accepted: 3, schedulerOutcome: 'partial' });
+  } finally {
+    delete process.env.INGESTION_CRON_SECRET;
+  }
+});
+
 test('hides a cancelled sole-source event and restores it when the source becomes active', async () => {
   const { applyProviderEventTombstones } = await import('../db/provider-changes.ts');
   const {

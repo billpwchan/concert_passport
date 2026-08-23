@@ -115,10 +115,10 @@ The isolated worker has four bounded cadences:
 
 | Job | Default cadence | Failure behavior |
 | --- | ---: | --- |
-| identity catalog | 6 hours | source-isolated result; retry after at most 5 minutes on endpoint failure |
-| event ingestion and change sync | 20 minutes | partial connector results persist; retry after at most 5 minutes on endpoint failure |
-| official-link resolution | 20 minutes | per-event quarantine/backoff; retry after at most 5 minutes on endpoint failure |
-| artist media refresh | 6 hours | per-artist failure isolation; retry after at most 5 minutes on endpoint failure |
+| identity catalog | 6 hours | source-isolated result; retry partial work within 15 minutes and endpoint failure within 5 minutes |
+| event ingestion and change sync | 20 minutes | partial connector results persist; retry partial work within 15 minutes and endpoint failure within 5 minutes |
+| official-link resolution | 20 minutes | per-event quarantine/backoff; retry partial work within 15 minutes and endpoint failure within 5 minutes |
+| artist media refresh | 6 hours | per-artist failure isolation; retry partial work within 15 minutes and endpoint failure within 5 minutes |
 
 Intervals, batch sizes, pages, parallelism, request duration, and retry limits are bounded in code. Every endpoint requires the scheduler secret and acquires a database-backed lease. A second worker or a restart cannot run the same job concurrently while its lease is live. Job status, result summary, last error, last completion, and consecutive failures persist in `scheduler_jobs`.
 

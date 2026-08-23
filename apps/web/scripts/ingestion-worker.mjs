@@ -55,7 +55,9 @@ async function requestRun(job) {
     status: response.status,
     ...result,
   }));
-  return response.ok;
+  if (!response.ok || result.error === 'internal_job_returned_invalid_json') return 'failed';
+  if (result.schedulerOutcome === 'partial') return 'partial';
+  return 'completed';
 }
 
 async function runDueJobs() {
@@ -71,10 +73,13 @@ async function runDueJobs() {
       const now = Date.now();
       if (now < job.nextRunAt) continue;
       const retryMs = Math.min(job.intervalMs, 5 * 60_000);
+      const partialRetryMs = Math.min(job.intervalMs, 15 * 60_000);
       job.nextRunAt = now + retryMs;
       try {
-        const succeeded = await requestRun(job);
-        job.nextRunAt = Date.now() + (succeeded ? job.intervalMs : retryMs);
+        const outcome = await requestRun(job);
+        job.nextRunAt = Date.now() + (outcome === 'completed'
+          ? job.intervalMs
+          : outcome === 'partial' ? partialRetryMs : retryMs);
       } catch (error) {
         job.nextRunAt = Date.now() + retryMs;
         console.error(JSON.stringify({

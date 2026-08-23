@@ -1,4 +1,4 @@
-import { claimScheduledJob, finishScheduledJob, type ScheduledJobStatus } from '@/db/scheduler';
+import { claimScheduledJob, finishScheduledJob, type ScheduledJobStatus } from '../../db/scheduler.ts';
 
 type ScheduledRouteResult = {
   body: unknown;
@@ -30,11 +30,14 @@ export async function runScheduledRoute(
     const result = await operation();
     const status = result.status ?? 200;
     const outcome = result.outcome ?? (status >= 500 ? 'failed' : status >= 400 ? 'partial' : 'completed');
-    finishScheduledJob(lease, outcome, result.body);
-    return Response.json(result.body, { status });
+    const responseBody = result.body && typeof result.body === 'object' && !Array.isArray(result.body)
+      ? { ...result.body, schedulerOutcome: outcome }
+      : { result: result.body, schedulerOutcome: outcome };
+    finishScheduledJob(lease, outcome, responseBody);
+    return Response.json(responseBody, { status });
   } catch (error) {
     const message = error instanceof Error ? error.message : options.failureMessage;
     finishScheduledJob(lease, 'failed', { error: options.failureMessage }, message);
-    return Response.json({ error: options.failureMessage }, { status: 500 });
+    return Response.json({ error: options.failureMessage, schedulerOutcome: 'failed' }, { status: 500 });
   }
 }

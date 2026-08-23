@@ -16,7 +16,7 @@ These figures are an audit snapshot, not a coverage promise.
 | Startup executed repeated schema repair and data-delete statements | High | each process boot could mutate production history outside a release boundary | ordered transactional `schema_migrations`; repairs moved to one-time migration 4 | migration count/idempotency test |
 | Scheduled endpoints had no cross-process exclusion | High | restart or second worker could overlap provider calls and SQLite writes | persisted database leases per job | concurrent claim and expiry tests |
 | Every job ran every 20 minutes | Medium | identity/media quota waste and unnecessary provider load | independent six-hour and twenty-minute cadences | worker configuration and build |
-| One endpoint failure delayed later work and waited a full normal cadence | Medium | transient outage produced long blind periods | isolated job errors plus at-most-five-minute endpoint retry | code inspection and structured logs |
+| One endpoint failure delayed later work and waited a full normal cadence | Medium | transient outage produced long blind periods | isolated job errors, explicit persisted outcome, 15-minute partial retry and at-most-five-minute hard-failure retry | worker outcome test and structured logs |
 | Environment values were effectively unbounded | Medium | a configuration mistake could create a crawl or disable freshness | bounded intervals, pages, batch sizes, concurrency and timeouts | unit coverage for query windows; static audit |
 
 ## Round 2 — Coverage and new-artist failure
