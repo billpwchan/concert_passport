@@ -14,6 +14,7 @@ import {
   retainKnownKpopEvents,
 } from '@/db/artists';
 import { discoverAcrossSources } from '@/lib/sources/adapters';
+import { selectIngestionTargets } from '@/lib/sources/ingestion-targets';
 import { syncArtistMedia } from '@/lib/sources/media';
 import { resolveMarketArtistCandidates } from '@/lib/sources/artists';
 
@@ -31,21 +32,13 @@ export async function POST(request: Request): Promise<Response> {
   if (!secret) return Response.json({ error: 'Scheduler is not configured.' }, { status: 503 });
   if (authorization !== `Bearer ${secret}`) return Response.json({ error: 'Unauthorized.' }, { status: 401 });
 
-  const artistTargetLimit = boundedInteger(process.env.INGESTION_ARTIST_TARGETS, 10, 4, 16);
+  const artistTargetLimit = boundedInteger(process.env.INGESTION_ARTIST_TARGETS, 16, 4, 16);
   const artistBatchSize = boundedInteger(process.env.INGESTION_ARTIST_BATCH_SIZE, 4, 1, 6);
   const mediaBackfillLimit = boundedInteger(process.env.INGESTION_MEDIA_BACKFILL, 8, 0, 16);
   const runId = startIngestionRun('scheduled');
   const followed = getFollowedArtists(4);
-  const scheduled = getArtistsDueForIngestion(Math.max(4, artistTargetLimit - followed.length));
-  const targets = [
-    ...followed,
-    ...scheduled,
-  ].filter((target, index, all) => (
-    all.findIndex((candidate) => (
-      candidate.artist.toLocaleLowerCase('en-US') === target.artist.toLocaleLowerCase('en-US')
-      && candidate.market === target.market
-    )) === index
-  ));
+  const scheduled = getArtistsDueForIngestion(artistTargetLimit);
+  const targets = selectIngestionTargets(followed, scheduled, artistTargetLimit);
   const sweepMarket = getNextMarketSweep();
   const start = new Date();
   const end = new Date(start.getTime() + 365 * 86_400_000);

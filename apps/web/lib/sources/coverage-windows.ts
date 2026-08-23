@@ -20,7 +20,7 @@ function eventQueryParams(query: DiscoveryQuery, market: string | undefined): UR
 
 export function buildTicketmasterQueries(
   query: DiscoveryQuery,
-  pageCount = boundedInteger(process.env.TICKETMASTER_MARKET_SWEEP_PAGES, 3, 1, 5),
+  pageCount = boundedInteger(process.env.TICKETMASTER_MARKET_SWEEP_PAGES, 5, 1, 5),
   attractionId?: string,
 ): URLSearchParams[] {
   if (query.countryCode && !ticketmasterDiscoveryMarkets.has(query.countryCode)) return [];
@@ -64,7 +64,7 @@ export function buildTicketmasterQueries(
 
 export function buildPredictHqSearchWindows(
   query: DiscoveryQuery,
-  shardCount = boundedInteger(process.env.PREDICTHQ_MARKET_SWEEP_SHARDS, 8, 1, 16),
+  shardCount = boundedInteger(process.env.PREDICTHQ_MARKET_SWEEP_SHARDS, 16, 1, 16),
 ): DiscoveryQuery[] {
   if (query.artist || query.city || !query.countryCode || !query.startDateTime || !query.endDateTime) {
     return [query];
