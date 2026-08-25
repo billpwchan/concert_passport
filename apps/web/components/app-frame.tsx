@@ -9,11 +9,11 @@ import styles from './app-frame.module.css';
 
 type AppFrameProps = { children: React.ReactNode; account?: PublicAccount };
 
-const navItems: Array<{ href: string; labelKey: MessageKey; compact: string }> = [
-  { href: '/', labelKey: 'nav.today', compact: 'DISCOVER' },
-  { href: '/atlas', labelKey: 'nav.atlas', compact: 'SEARCH' },
-  { href: '/plans', labelKey: 'nav.plans', compact: 'SAVED' },
-  { href: '/passport', labelKey: 'nav.passport', compact: 'PASSPORT' },
+const navItems: Array<{ href: string; labelKey: MessageKey }> = [
+  { href: '/', labelKey: 'nav.today' },
+  { href: '/atlas', labelKey: 'nav.atlas' },
+  { href: '/plans', labelKey: 'nav.plans' },
+  { href: '/passport', labelKey: 'nav.passport' },
 ];
 
 const appearanceOptions: Array<{ value: ThemePreference; labelKey: MessageKey }> = [
@@ -92,7 +92,7 @@ export function AppFrame({ children, account }: AppFrameProps) {
       <nav className={styles.mobileNav} aria-label={t('nav.primary')}>
         {navItems.map((item) => (
           <Link className={isActive(item.href) ? styles.active : ''} href={item.href} aria-current={isActive(item.href) ? 'page' : undefined} key={item.href}>
-            <i aria-hidden="true" /><span>{item.compact}</span>
+            <i aria-hidden="true" /><span>{t(item.labelKey)}</span>
           </Link>
         ))}
       </nav>

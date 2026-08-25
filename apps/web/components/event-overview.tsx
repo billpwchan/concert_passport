@@ -21,6 +21,28 @@ export function EventOverview({
   const verifiedHref = verifiedEventHref(event);
   const linkSource = linkSourceName(event.bestLinkSource);
 
+  if (event.publicationQuarantined) {
+    return (
+      <div className="page-body event-page">
+        <Link className="back-link" href="/plans">← {t('event.back')}</Link>
+        <section className="event-hero">
+          <div className="event-hero-copy">
+            <span className="section-label">{t('event.reviewLabel')}</span>
+            <h1>{t('event.reviewTitle')}</h1>
+            <p>{t('event.reviewDescription')}</p>
+          </div>
+        </section>
+        <section className="event-facts">
+          <dl>
+            <div><dt>{t('event.date')}</dt><dd>{formatVenueTime(event.startsAt, event.timezone ?? 'UTC', dateLocale)}</dd></div>
+            <div><dt>{t('event.city')}</dt><dd>{event.city ?? event.countryCode ?? '—'}</dd></div>
+            <div><dt>{t('event.venue')}</dt><dd>{event.venue ?? t('plans.venuePending')}</dd></div>
+          </dl>
+        </section>
+      </div>
+    );
+  }
+
   async function save() {
     const response = await fetch('/api/v1/plans', {
       method: 'POST',

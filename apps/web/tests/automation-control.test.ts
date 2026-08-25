@@ -14,7 +14,7 @@ test('applies versioned migrations once and enforces scheduler leases', async ()
   const database = getDb();
   assert.equal(
     (database.prepare('SELECT COUNT(*) AS count FROM schema_migrations').get() as { count: number }).count,
-    5,
+    6,
   );
   const first = claimScheduledJob('event_ingestion', 60_000, 1_000);
   assert.ok(first);
@@ -44,6 +44,58 @@ test('returns the persisted scheduler outcome to the isolated worker', async () 
   } finally {
     delete process.env.INGESTION_CRON_SECRET;
   }
+});
+
+test('quarantines known identity mismatches and rejects new saves', async () => {
+  const {
+    getCanonicalEvent,
+    getUpcomingCatalogEvents,
+    saveEventForUser,
+    upsertDiscoveredEvents,
+  } = await import('../db/events.ts');
+  const id = upsertDiscoveredEvents([{
+    provider: 'ticketmaster-discovery',
+    providerEventId: 'belle-sebastian-publication-guard',
+    name: 'Belle and Sebastian Anniversary Tour',
+    artist: 'Belle',
+    artistType: 'person',
+    artistProviderId: 'ticketmaster-belle-sebastian',
+    startsAt: new Date(Date.now() + 40 * 86_400_000).toISOString(),
+    city: 'Sydney',
+    countryCode: 'AU',
+    officialUrl: 'https://example.test/belle-sebastian',
+    confidence: 'official',
+  }])[0].canonicalId!;
+  assert.equal(getCanonicalEvent(id)?.publicationQuarantined, true);
+  assert.equal(getUpcomingCatalogEvents(500).some((event) => event.id === id), false);
+  assert.equal(await saveEventForUser({
+    user: { userId: 'identity-guard-user', email: 'guard@example.test', displayName: 'Guard' },
+    eventId: id,
+  }), false);
+});
+
+test('carries an active publication quarantine across canonical reconciliation', async () => {
+  const { getDb } = await import('../db/index.ts');
+  const { getCanonicalEvent, upsertDiscoveredEvents } = await import('../db/events.ts');
+  const startsAt = new Date(Date.now() + 70 * 86_400_000).toISOString();
+  const candidateId = upsertDiscoveredEvents([{
+    provider: 'predicthq', providerEventId: 'quarantine-merge-candidate',
+    name: 'IVE WORLD TOUR', artist: 'IVE', startsAt,
+    venue: 'Singapore Indoor Stadium', city: 'Singapore', countryCode: 'SG',
+    officialUrl: '/events/quarantine-merge-candidate', confidence: 'reported',
+  }])[0].canonicalId!;
+  getDb().prepare(`
+    INSERT INTO event_publication_quarantine
+      (event_id, reason, evidence_json, created_at)
+    VALUES (?, 'test_review', '{}', ?)
+  `).run(candidateId, Date.now());
+  const winnerId = upsertDiscoveredEvents([{
+    provider: 'ticketmaster-discovery', providerEventId: 'quarantine-merge-winner',
+    name: 'IVE WORLD TOUR', artist: 'IVE', startsAt,
+    venue: 'Singapore Indoor Stadium', city: 'Singapore', countryCode: 'SG',
+    officialUrl: 'https://example.test/ive', confidence: 'official',
+  }])[0].canonicalId!;
+  assert.equal(getCanonicalEvent(winnerId)?.publicationQuarantined, true);
 });
 
 test('hides a cancelled sole-source event and restores it when the source becomes active', async () => {

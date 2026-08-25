@@ -1,4 +1,5 @@
 import { getEventImageSource, getEventVisualFallback } from '@/db/media';
+import { isEventPublicationQuarantined } from '@/db/events';
 import { proxyRemoteMediaImage } from '@/lib/server/remote-image';
 import { fallbackVisualResponse } from '@/lib/server/visual-fallback';
 
@@ -9,6 +10,9 @@ export async function GET(
   context: { params: Promise<{ eventId: string }> },
 ): Promise<Response> {
   const eventId = decodeURIComponent((await context.params).eventId);
+  if (isEventPublicationQuarantined(eventId)) {
+    return fallbackVisualResponse({ artist: 'Concert Passport', localDate: 'Review' });
+  }
   const source = getEventImageSource(eventId);
   if (source) {
     const response = await proxyRemoteMediaImage(source);

@@ -14,6 +14,7 @@ import { upsertProfile } from './repository.ts';
 
 export type CanonicalEventRecord = DiscoveredEvent & {
   id: string;
+  publicationQuarantined?: boolean;
 };
 
 export type SavedEventRecord = CanonicalEventRecord & {
@@ -25,6 +26,7 @@ function hydrateEventRecord<T extends CanonicalEventRecord>(row: T): T {
   return {
     ...row,
     imageFallback: Boolean(row.imageFallback),
+    publicationQuarantined: Boolean(row.publicationQuarantined),
     bestLinkVerifiedAt: typeof verifiedAt === 'number' ? new Date(verifiedAt).toISOString() : row.bestLinkVerifiedAt,
   };
 }
@@ -65,6 +67,15 @@ type ExistingEventSnapshot = EventSnapshot & {
 function normalizedMergeField(value: string | null | undefined): string {
   return (value ?? '').normalize('NFKC').toLocaleLowerCase('en-US')
     .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
+function hasKnownArtistIdentityMismatch(event: { artist?: string | null; name: string }): boolean {
+  const artist = normalizedMergeField(event.artist);
+  const name = normalizedMergeField(event.name);
+  return (artist === 'belle' && name.startsWith('belle and sebastian '))
+    || (artist === 'shannon' && name.startsWith('shannon noll '))
+    || (artist === 'fia' && name.startsWith('fia the love me tour'))
+    || (artist === 'nfl' && name.startsWith('nfl ') && name.includes(' kickoff'));
 }
 
 function isEndOfDayPlaceholder(startsAt: string): boolean {
@@ -200,6 +211,20 @@ function reconcileUpcomingCrossProviderEvents(
       `).run(candidate.id, winner.id);
       db.prepare('UPDATE event_link_evidence SET event_id = ? WHERE event_id = ?').run(winner.id, candidate.id);
       db.prepare('UPDATE event_versions SET event_id = ? WHERE event_id = ?').run(winner.id, candidate.id);
+      db.prepare(`
+        INSERT INTO event_publication_quarantine
+          (event_id, reason, evidence_json, created_at, released_at)
+        SELECT ?, 'merged_event_identity_review',
+          json_object('mergedFrom', ?, 'candidateEvidence', json(evidence_json)),
+          created_at, NULL
+        FROM event_publication_quarantine
+        WHERE event_id = ? AND released_at IS NULL
+        ON CONFLICT(event_id) DO UPDATE SET
+          reason = excluded.reason,
+          evidence_json = excluded.evidence_json,
+          created_at = MIN(event_publication_quarantine.created_at, excluded.created_at),
+          released_at = NULL
+      `).run(winner.id, candidate.id, candidate.id);
       db.prepare(`
         INSERT INTO event_versions
           (id, event_id, provider, change_type, changed_fields_json, snapshot_json, observed_at)
@@ -516,6 +541,21 @@ export function upsertDiscoveredEvents(events: DiscoveredEvent[]): DiscoveredEve
         bestLinkScore: next.bestLinkScore ?? undefined,
         bestLinkVerifiedAt: next.bestLinkVerifiedAt ? new Date(next.bestLinkVerifiedAt).toISOString() : undefined,
       });
+      if (hasKnownArtistIdentityMismatch(next)) {
+        db.prepare(`
+          INSERT INTO event_publication_quarantine
+            (event_id, reason, evidence_json, created_at)
+          VALUES (?, 'artist_identity_mismatch', ?, ?)
+          ON CONFLICT(event_id) DO UPDATE SET
+            reason = excluded.reason,
+            evidence_json = excluded.evidence_json,
+            released_at = NULL
+        `).run(
+          id,
+          JSON.stringify({ artist: next.artist, eventName: next.name, provider: event.provider }),
+          now,
+        );
+      }
     }
     const redirects = reconcileUpcomingCrossProviderEvents(db, now);
     db.exec('COMMIT');
@@ -534,12 +574,23 @@ export async function saveEventForUser(input: {
   eventId: string;
 }): Promise<boolean> {
   await upsertProfile(input.user);
-  const exists = getDb().prepare('SELECT 1 FROM canonical_events WHERE id = ?').get(input.eventId);
+  const exists = getDb().prepare(`
+    SELECT 1 FROM canonical_events event
+    WHERE event.id = ? AND NOT EXISTS (
+      SELECT 1 FROM event_publication_quarantine quarantine
+      WHERE quarantine.event_id = event.id AND quarantine.released_at IS NULL
+    )
+  `).get(input.eventId);
   if (!exists) return false;
   getDb().prepare(`
     INSERT OR IGNORE INTO saved_events (user_id, event_id, created_at) VALUES (?, ?, ?)
   `).run(input.user.userId, input.eventId, Date.now());
   return true;
+}
+
+export function removeSavedEventForUser(userId: string, eventId: string): boolean {
+  return getDb().prepare('DELETE FROM saved_events WHERE user_id = ? AND event_id = ?')
+    .run(userId, eventId).changes > 0;
 }
 
 export function getSavedEvents(userId: string): SavedEventRecord[] {
@@ -579,12 +630,23 @@ export function getCanonicalEvent(id: string): CanonicalEventRecord | undefined 
       COALESCE(e.image_height, m.image_height) AS imageHeight,
       COALESCE(e.image_attribution, m.image_attribution) AS imageAttribution,
       COALESCE(e.image_source_url, m.source_url) AS imageSourceUrl,
-      COALESCE(e.image_fallback, m.is_fallback) AS imageFallback
+      COALESCE(e.image_fallback, m.is_fallback) AS imageFallback,
+      EXISTS (
+        SELECT 1 FROM event_publication_quarantine q
+        WHERE q.event_id = e.id AND q.released_at IS NULL
+      ) AS publicationQuarantined
     FROM canonical_events e
     LEFT JOIN artist_media m ON m.normalized_name = lower(trim(e.artist))
     WHERE e.id = ?
   `).get(id) as CanonicalEventRecord | undefined;
   return row ? hydrateEventRecord(row) : undefined;
+}
+
+export function isEventPublicationQuarantined(id: string): boolean {
+  return Boolean(getDb().prepare(`
+    SELECT 1 FROM event_publication_quarantine
+    WHERE event_id = ? AND released_at IS NULL
+  `).get(id));
 }
 
 export function getUpcomingCatalogEvents(limit = 240, now = new Date()): CanonicalEventRecord[] {
@@ -606,6 +668,10 @@ export function getUpcomingCatalogEvents(limit = 240, now = new Date()): Canonic
     LEFT JOIN artist_media m ON m.normalized_name = lower(trim(e.artist))
     WHERE datetime(e.starts_at) >= datetime(?)
       AND e.lifecycle_status NOT IN ('cancelled', 'deleted')
+      AND NOT EXISTS (
+        SELECT 1 FROM event_publication_quarantine q
+        WHERE q.event_id = e.id AND q.released_at IS NULL
+      )
     ORDER BY datetime(e.starts_at) ASC
     LIMIT ?
   `).all(now.toISOString(), limit) as unknown as CanonicalEventRecord[];
@@ -619,6 +685,7 @@ export function searchUpcomingCatalogEvents(
   const conditions = [
     'datetime(e.starts_at) >= datetime(?)',
     "e.lifecycle_status NOT IN ('cancelled', 'deleted')",
+    'NOT EXISTS (SELECT 1 FROM event_publication_quarantine q WHERE q.event_id = e.id AND q.released_at IS NULL)',
   ];
   const parameters: Array<string | number> = [query.startDateTime ?? new Date().toISOString()];
   if (query.endDateTime) {
@@ -669,6 +736,10 @@ export function getUpcomingArtistsMissingMedia(limit = 12): string[] {
     LEFT JOIN artist_media m ON m.normalized_name = lower(trim(e.artist))
     WHERE datetime(e.starts_at) >= datetime('now')
       AND e.lifecycle_status NOT IN ('cancelled', 'deleted')
+      AND NOT EXISTS (
+        SELECT 1 FROM event_publication_quarantine q
+        WHERE q.event_id = e.id AND q.released_at IS NULL
+      )
       AND e.artist IS NOT NULL AND trim(e.artist) <> ''
       AND e.image_url IS NULL AND m.image_url IS NULL
     GROUP BY lower(trim(e.artist))
@@ -685,6 +756,10 @@ export function getUpcomingArtistsForMediaRefresh(limit = 16): string[] {
     LEFT JOIN artist_media m ON m.normalized_name = lower(trim(e.artist))
     WHERE datetime(e.starts_at) >= datetime('now')
       AND e.lifecycle_status NOT IN ('cancelled', 'deleted')
+      AND NOT EXISTS (
+        SELECT 1 FROM event_publication_quarantine q
+        WHERE q.event_id = e.id AND q.released_at IS NULL
+      )
       AND e.artist IS NOT NULL AND trim(e.artist) <> ''
     GROUP BY lower(trim(e.artist))
     ORDER BY CASE WHEN m.normalized_name IS NULL THEN 0 ELSE 1 END,

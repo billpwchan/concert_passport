@@ -116,6 +116,8 @@ export function scoreCandidate(
     score += 5;
     reasons.push('live_page');
   }
+  const providerAsserted = candidate.discoveredBy === 'ticketmaster';
+  if (providerAsserted) reasons.push('provider_asserted');
 
   const offerTrusted = Boolean(inspection.offerUrl);
   const resolvedRole = offerTrusted ? 'ticket' : candidate.role;
@@ -125,7 +127,9 @@ export function scoreCandidate(
   const hasDate = candidateDate === expectedDate;
   const hasMarket = !event.countryCode || !data.countryCode || countryIdentity(event.countryCode) === countryIdentity(data.countryCode);
   const threshold = resolvedRole === 'tour' ? 74 : 78;
-  const state = hasIdentity && hasDate && hasMarket && !conflicts.includes('country') && score >= threshold
+  const hasCurrentProof = inspection.fetched || providerAsserted;
+  const state = hasCurrentProof && hasIdentity && hasDate && hasMarket
+    && !conflicts.includes('country') && score >= threshold
     ? 'verified'
     : 'quarantined';
 

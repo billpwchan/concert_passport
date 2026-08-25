@@ -56,6 +56,7 @@ export async function fetchExactKoreanArtistEvidence(
     normalizeExactName(artist.name) === normalizeExactName(name)
     && artist.country === 'KR'
     && (artist.type === 'Group' || artist.type === 'Person')
+    && (artist.tags ?? []).some((tag) => /^(k-pop|kpop|korean pop)$/i.test(tag.name.trim()) && tag.count > 0)
     && (!expectedType || expectedType === 'unknown'
       || (expectedType === 'group' ? artist.type === 'Group' : artist.type === 'Person'))
   ));

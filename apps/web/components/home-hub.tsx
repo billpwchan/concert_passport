@@ -4,23 +4,25 @@ import Link from 'next/link';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useMemo, useState } from 'react';
 import type { CanonicalEventRecord, SavedEventRecord } from '@/db/events';
-import { toggleEditorialSavedShow, useEditorialSavedShows } from '@/lib/client/editorial-saves';
 import { primaryEventHref } from '@/lib/domain/event-link';
-import { editorialShows, editorialSources, type EditorialShow } from '@/lib/editorial/spotlights';
-import type { MessageKey } from '@/lib/i18n';
+import {
+  editorialShowCoversEvent,
+  editorialShows,
+  editorialSources,
+  type EditorialShow,
+} from '@/lib/editorial/spotlights';
 import { usePreferences } from './preferences-provider';
 import styles from './home-hub.module.css';
 
-type DiscoveryShow = EditorialShow & { source: 'editorial' | 'catalog' };
+type DiscoveryShow = Omit<EditorialShow, 'timezone' | 'sourceName'> & {
+  timezone?: string;
+  sourceName?: string;
+  source: 'editorial' | 'catalog';
+  status: string;
+};
 type MarketFilter = 'ALL' | string;
 
 const heroShows = [editorialShows[0], editorialShows[1], editorialShows[3], editorialShows[5]];
-const editorialStatusKeys: Record<string, MessageKey> = {
-  'Tickets available': 'showStatus.ticketsAvailable',
-  'Three nights': 'showStatus.threeNights',
-  'Sold out': 'showStatus.soldOut',
-  'Second night added': 'showStatus.secondNightAdded',
-};
 const marketOrder = ['TW', 'HK', 'SG', 'JP', 'AU', 'NZ', 'TH', 'MY', 'PH', 'KR'];
 const fallbackPalettes = [
   ['#695cff', '#ff315f'],
@@ -80,17 +82,13 @@ export function HomeHub({
   const [market, setMarket] = useState<MarketFilter>('ALL');
   const [heroIndex, setHeroIndex] = useState(0);
   const [heroPaused, setHeroPaused] = useState(false);
-  const [savedCatalog, setSavedCatalog] = useState(() => new Set(events.map((event) => event.id)));
-  const savedEditorial = useEditorialSavedShows();
-  const spotlight = heroShows[heroIndex];
-  const spotlightCatalogId = catalogEvents.find((event) => (
-    (event.artist ?? event.name).toLowerCase() === spotlight.artist.toLowerCase()
-    && event.countryCode === spotlight.market
-    && event.startsAt.slice(0, 10) === spotlight.startsAt.slice(0, 10)
-  ))?.id;
-  const spotlightSaved = spotlightCatalogId
-    ? savedCatalog.has(spotlightCatalogId)
-    : savedEditorial.has(spotlight.id);
+  const activeHeroShows = heroShows.filter((show) => Date.parse(show.endsAt ?? show.startsAt) >= Date.parse(nowIso));
+  if (!activeHeroShows.length) activeHeroShows.push(heroShows[0]);
+  const activeHeroCount = activeHeroShows.length;
+  const spotlight = activeHeroShows[heroIndex % activeHeroShows.length];
+  const spotlightLink = spotlight.external
+    ? { href: `/shows/${encodeURIComponent(spotlight.id)}`, external: false }
+    : spotlight;
   const now = Date.parse(nowIso);
   const today = Date.parse(`${nowIso.slice(0, 10)}T00:00:00Z`);
   const showDay = Date.parse(`${spotlight.startsAt.slice(0, 10)}T00:00:00Z`);
@@ -100,48 +98,30 @@ export function HomeHub({
   useEffect(() => {
     if (heroPaused || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const interval = window.setInterval(
-      () => setHeroIndex((current) => (current + 1) % heroShows.length),
+      () => setHeroIndex((current) => (current + 1) % activeHeroCount),
       6500,
     );
     return () => window.clearInterval(interval);
-  }, [heroPaused]);
-
-  async function saveSpotlight() {
-    if (spotlightSaved) return;
-    if (!spotlightCatalogId) {
-      toggleEditorialSavedShow(spotlight.id);
-      return;
-    }
-    const response = await fetch('/api/v1/plans', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ eventId: spotlightCatalogId }),
-    });
-    if (response.ok) {
-      setSavedCatalog((current) => new Set(current).add(spotlightCatalogId));
-    }
-  }
+  }, [activeHeroCount, heroPaused]);
 
   const allShows = useMemo<DiscoveryShow[]>(() => {
     const current = now - 86_400_000;
     const editorial = editorialShows
       .filter((show) => Date.parse(show.startsAt) >= current)
-      .map((show) => ({
-        ...show,
-        status: t(editorialStatusKeys[show.status] ?? 'common.officialEvent'),
-        source: 'editorial' as const,
-      }));
-    const coveredShows = new Set(editorial.map((show) => (
-      `${show.artist.toLowerCase()}|${show.market}|${show.startsAt.slice(0, 10)}`
-    )));
+      .map((show) => {
+        return {
+          ...show,
+          href: show.external ? `/shows/${encodeURIComponent(show.id)}` : show.href,
+          external: false,
+          status: t('event.listing'),
+          source: 'editorial' as const,
+        };
+      });
     const catalog = catalogEvents
-      .filter((event) => {
-        const key = `${(event.artist ?? event.name).toLowerCase()}|${event.countryCode}|${event.startsAt.slice(0, 10)}`;
-        return !coveredShows.has(key);
-      })
+      .filter((event) => !editorialShows.some((show) => editorialShowCoversEvent(show, event)))
       .map((event) => ({
         ...catalogToShow(event, dateLocale),
-        status: t(event.bestLinkRole === 'ticket' ? 'common.officialTickets' : 'common.officialEvent'),
+        status: t(event.bestLinkRole === 'ticket' ? 'common.officialTickets' : event.bestLinkRole ? 'common.officialEvent' : 'event.listing'),
       }));
     return [...editorial, ...catalog].sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
   }, [catalogEvents, dateLocale, now, t]);
@@ -184,10 +164,7 @@ export function HomeHub({
             <p className={styles.heroTour}>{spotlight.tour}</p>
             <p className={styles.heroPlace}>{spotlight.dateLabel} · {spotlight.venue.toUpperCase()}</p>
             <div className={styles.heroActions}>
-              <ShowLink className={styles.primaryAction} show={spotlight}>{t(spotlight.external ? 'home.viewShow' : 'home.enterShow')}<span>↗</span></ShowLink>
-              <button className={`${styles.saveAction} ${spotlightSaved ? styles.saved : ''}`} type="button" onClick={() => void saveSpotlight()}>
-                {t(spotlightSaved ? 'home.savedShort' : 'home.saveShow')}
-              </button>
+              <ShowLink className={styles.primaryAction} show={spotlightLink}>{t(spotlightLink.external ? 'home.viewShow' : 'home.enterShow')}<span>↗</span></ShowLink>
             </div>
           </motion.div>
         </div>
@@ -205,7 +182,7 @@ export function HomeHub({
         ) : null}
 
         <div className={styles.heroRail} aria-label={t('home.featuredShows')}>
-          {heroShows.map((show, index) => (
+          {activeHeroShows.map((show, index) => (
             <button className={heroIndex === index ? styles.activeHero : ''} type="button" onClick={() => setHeroIndex(index)} aria-pressed={heroIndex === index} key={show.id}>
               <span>0{index + 1}</span><strong>{show.artist}</strong><small>{show.city} · {show.dateLabel}</small>
               {heroIndex === index ? <i className={`${styles.heroProgress} ${heroPaused ? styles.paused : ''}`} key={show.id} /> : null}

@@ -1,5 +1,4 @@
 import {
-  bindArtistProviderIdentity,
   completeArtistIdentityCandidate,
   ensureCoreArtistCatalog,
   getDueArtistIdentityCandidates,
@@ -85,24 +84,18 @@ export async function resolveMarketArtistCandidates(
   observeArtistIdentityCandidates(events);
   const candidates = getDueArtistIdentityCandidates(limit);
   const deadline = Date.now() + 35_000;
-  let resolved = 0;
   for (const event of candidates) {
     if (Date.now() >= deadline) break;
     try {
       const evidence = await fetchExactKoreanArtistEvidence(event.artistName, event.artistType);
-      const artist = evidence ? recordArtistEvidence(evidence) : undefined;
-      if (artist && bindArtistProviderIdentity({
-        provider: event.provider,
-        providerArtistId: event.providerArtistId,
-        artistId: artist.id,
-        artistType: evidence?.artistType,
-        confidenceScore: evidence?.confidenceScore ?? 0,
-      })) {
-        completeArtistIdentityCandidate(event, 'resolved');
-        resolved += 1;
-      } else {
-        completeArtistIdentityCandidate(event, 'no_match');
-      }
+      if (evidence) {
+        recordArtistEvidence(evidence);
+        completeArtistIdentityCandidate(
+          event,
+          'needs_review',
+          'Stable cross-source provider identity evidence is required before binding',
+        );
+      } else completeArtistIdentityCandidate(event, 'no_match');
     } catch (error) {
       completeArtistIdentityCandidate(
         event,
@@ -111,7 +104,7 @@ export async function resolveMarketArtistCandidates(
       );
     }
   }
-  return resolved;
+  return 0;
 }
 
 export async function resolveExactKoreanArtistIdentity(
@@ -122,10 +115,9 @@ export async function resolveExactKoreanArtistIdentity(
   const evidence = await fetchExactKoreanArtistEvidence(name, expectedType);
   const artist = evidence ? recordArtistEvidence(evidence) : undefined;
   if (!artist) return false;
-  return providerIdentity ? bindArtistProviderIdentity({
-    ...providerIdentity,
-    artistId: artist.id,
-    artistType: evidence?.artistType,
-    confidenceScore: evidence?.confidenceScore ?? 0,
-  }) : true;
+  // Name, country, genre and type can prove catalog scope, but they cannot prove that
+  // a provider attraction belongs to that exact artist. Provider bindings require a
+  // durable cross-source identifier or a reviewed attestation, neither of which this
+  // resolver has.
+  return !providerIdentity;
 }

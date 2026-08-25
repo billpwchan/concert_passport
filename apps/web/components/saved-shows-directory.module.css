@@ -11,7 +11,11 @@
 .hero h1 { margin: 16px 0 0 -.06em; font-size: clamp(86px, 14vw, 220px); font-weight: 950; letter-spacing: -.105em; line-height: .73; }
 .heroTour { margin-top: 21px; font-size: clamp(16px,2vw,27px); font-weight: 850; letter-spacing: -.035em; }
 .heroMeta { margin-top: 8px; color: rgba(255,255,255,.55); font-size: 9px; font-weight: 750; letter-spacing: .11em; }
+.heroActions { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:27px; }
 .heroAction { display: flex; width: max-content; height: 50px; align-items: center; margin-top: 27px; padding: 0 21px; border: 1px solid rgba(255,255,255,.55); border-radius: 999px; background: rgba(5,5,8,.22); font-size: 9px; font-weight: 850; letter-spacing: .06em; backdrop-filter: blur(12px); }
+.heroActions .heroAction { margin-top:0; }
+.removeAction { min-height:50px; padding:0 18px; border:0; background:transparent; color:rgba(255,255,255,.62); font-size:9px; font-weight:800; cursor:pointer; }
+.removeAction:hover { color:#fff; }
 .heroAction span { margin-left: 30px; color: #ff315f; font-size: 16px; }
 .heroDate { position: absolute; top: 68px; right: clamp(20px,5vw,76px); display: grid; justify-items: end; }
 .heroDate strong { font-size: clamp(60px,8vw,118px); font-weight: 950; letter-spacing: -.1em; line-height: .72; }
@@ -23,7 +27,7 @@
 .moreHead h2 { margin-top: 8px; font-size: clamp(36px,5vw,70px); font-weight: 900; letter-spacing: -.07em; }
 .moreHead strong { font-size: 11px; }
 .showList { display: grid; grid-template-columns: repeat(12,1fr); gap: 16px; margin-top: 23px; }
-.showCard { grid-column: span 4; }
+.showCard { position:relative; grid-column: span 4; }
 .showCard a { display: block; }
 .cardImage { position: relative; overflow: hidden; aspect-ratio: 4/5; background-position: center; background-size: cover; }
 .cardImage:not([style*="background-image"]) { background:radial-gradient(circle at 74% 20%,var(--fallback-b),transparent 28%),linear-gradient(145deg,var(--fallback-a),#09090d 74%); }
@@ -35,6 +39,7 @@
 .cardCopy strong { font-size: 22px; font-weight: 900; letter-spacing: -.05em; }
 .cardCopy small { margin-top: 5px; color: #777; font-size: 9px; }
 .cardCopy i { color: #ff315f; font-style: normal; }
+.cardRemove { position:absolute; z-index:4; top:12px; right:12px; width:40px; height:40px; border:1px solid rgba(255,255,255,.58); border-radius:50%; background:rgba(5,5,8,.48); color:#fff; font-size:20px; cursor:pointer; backdrop-filter:blur(10px); }
 
 .empty { display: grid; min-height: calc(100vh - 68px); place-items: center; padding: 100px 20px; background: radial-gradient(circle at 67% 65%,rgba(255,49,95,.35),transparent 26%), radial-gradient(circle at 40% 38%,rgba(95,61,255,.26),transparent 27%), linear-gradient(90deg,rgba(255,255,255,.05) 1px,transparent 1px) 0 0/12.5vw 100%, #08080b; text-align: center; }
 .empty span { color: #c9fbff; font-size: 8px; font-weight: 850; letter-spacing: .17em; }

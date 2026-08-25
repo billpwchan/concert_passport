@@ -148,6 +148,78 @@ const migrations: Migration[] = [
       `);
     },
   },
+  {
+    version: 6,
+    name: 'publication_quarantine_for_identity_safety',
+    run(database) {
+      database.exec(`
+        CREATE TABLE IF NOT EXISTS event_publication_quarantine (
+          event_id TEXT PRIMARY KEY NOT NULL,
+          reason TEXT NOT NULL,
+          evidence_json TEXT NOT NULL DEFAULT '{}',
+          created_at INTEGER NOT NULL,
+          released_at INTEGER,
+          FOREIGN KEY (event_id) REFERENCES canonical_events(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_event_publication_quarantine_active
+          ON event_publication_quarantine(released_at, created_at DESC);
+
+        INSERT OR IGNORE INTO event_publication_quarantine
+          (event_id, reason, evidence_json, created_at)
+        SELECT id, 'artist_identity_mismatch',
+          json_object('artist', artist, 'eventName', name, 'provider', provider),
+          CAST(strftime('%s', 'now') AS INTEGER) * 1000
+        FROM canonical_events
+        WHERE (
+          (lower(COALESCE(artist, '')) = 'belle' AND lower(name) LIKE 'belle and sebastian%')
+          OR (lower(COALESCE(artist, '')) = 'shannon' AND lower(name) LIKE 'shannon noll%')
+          OR (lower(COALESCE(artist, '')) = 'fia' AND lower(name) LIKE 'fia - the love me tour%')
+          OR (lower(COALESCE(artist, '')) = 'nfl' AND lower(name) LIKE 'nfl%kickoff%')
+        );
+
+        DELETE FROM artist_provider_identities
+        WHERE provider = 'ticketmaster-discovery' AND artist_id IN (
+          SELECT id FROM artist_catalog
+          WHERE lower(canonical_name) IN ('belle', 'shannon', 'fia', 'nfl')
+        );
+        DELETE FROM provider_artist_lookup_cache
+        WHERE provider = 'ticketmaster-discovery'
+          AND lower(normalized_name) IN ('belle', 'shannon', 'fia', 'nfl');
+        UPDATE artist_identity_candidates
+        SET status = 'needs_review',
+          last_error = 'Existing name-only provider binding revoked by identity safety migration',
+          next_check_at = CAST(strftime('%s', 'now') AS INTEGER) * 1000 + 15552000000
+        WHERE provider = 'ticketmaster-discovery'
+          AND lower(artist_name) IN ('belle', 'shannon', 'fia', 'nfl');
+
+        UPDATE event_link_evidence
+        SET validation_state = 'quarantined',
+          failure_code = COALESCE(failure_code, 'historical_proof_missing'),
+          next_check_at = CAST(strftime('%s', 'now') AS INTEGER) * 1000,
+          updated_at = CAST(strftime('%s', 'now') AS INTEGER) * 1000
+        WHERE validation_state = 'verified'
+          AND source_id <> 'ticketmaster-discovery'
+          AND COALESCE(json_extract(evidence_json, '$.discoveredBy'), '') <> 'ticketmaster'
+          AND (http_status IS NULL OR http_status < 200 OR http_status >= 300);
+
+        UPDATE canonical_events AS event
+        SET best_link_url = NULL, best_link_role = NULL, best_link_source = NULL,
+          best_link_score = NULL, best_link_verified_at = NULL,
+          updated_at = CAST(strftime('%s', 'now') AS INTEGER) * 1000
+        WHERE EXISTS (
+          SELECT 1 FROM event_link_evidence invalid
+          WHERE invalid.event_id = event.id
+            AND invalid.canonical_url = event.best_link_url
+            AND invalid.validation_state <> 'verified'
+        ) AND NOT EXISTS (
+          SELECT 1 FROM event_link_evidence valid
+          WHERE valid.event_id = event.id
+            AND valid.canonical_url = event.best_link_url
+            AND valid.validation_state = 'verified'
+        );
+      `);
+    },
+  },
 ];
 
 export function runMigrations(database: DatabaseSync): void {

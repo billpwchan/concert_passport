@@ -8,5 +8,5 @@ export const metadata = {
 
 export default async function PlansPage() {
   const events = await getSavedEventsForCurrentSession();
-  return <SavedShowsDirectory events={events} />;
+  return <SavedShowsDirectory events={events} nowIso={new Date().toISOString()} />;
 }

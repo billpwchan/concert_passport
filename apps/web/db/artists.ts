@@ -305,6 +305,35 @@ export function getCatalogArtistIdentityProfile(value: string): CatalogArtistIde
   `).get(normalized) as CatalogArtistIdentityProfile | undefined;
 }
 
+type CatalogArtistTrustRow = {
+  artistId: string;
+  canonicalName: string;
+  artistType: 'group' | 'person' | 'unknown';
+  tagsJson: string;
+  curated: number;
+};
+
+function getCatalogArtistTrust(value: string): CatalogArtistTrustRow | undefined {
+  ensureCoreArtistCatalog();
+  return getDb().prepare(`
+    SELECT a.id AS artistId, a.canonical_name AS canonicalName,
+      a.artist_type AS artistType, a.tags_json AS tagsJson,
+      EXISTS (
+        SELECT 1 FROM artist_sources s
+        WHERE s.artist_id = a.id AND s.source_id = 'launch-catalog'
+      ) AS curated
+    FROM artist_aliases x JOIN artist_catalog a ON a.id = x.artist_id
+    WHERE x.alias_normalized = ? AND a.active = 1
+  `).get(normalizeArtistIdentity(value)) as CatalogArtistTrustRow | undefined;
+}
+
+export function catalogArtistHasTrustedKpopEvidence(value: string): boolean {
+  const row = getCatalogArtistTrust(value);
+  if (!row) return false;
+  const tags = JSON.parse(row.tagsJson) as string[];
+  return Boolean(row.curated) || tags.some((tag) => /^(k[ -]?pop|korean pop)$/i.test(tag.trim()));
+}
+
 export function getArtistSourceExternalId(
   artistName: string,
   sourceId: string,
@@ -326,7 +355,7 @@ export function eventArtistIdentityIsCompatible(
   event: Pick<DiscoveredEvent, 'artistType' | 'artistProviderId' | 'provider'>,
 ): boolean {
   const profile = getCatalogArtistIdentityProfile(artistName);
-  if (!profile) return false;
+  if (!profile || !catalogArtistHasTrustedKpopEvidence(artistName)) return false;
   if (event.artistProviderId) {
     const binding = getDb().prepare(`
       SELECT a.canonical_name AS canonicalName
@@ -336,6 +365,7 @@ export function eventArtistIdentityIsCompatible(
     if (binding) {
       return normalizeArtistIdentity(binding.canonicalName) === normalizeArtistIdentity(profile.canonicalName);
     }
+    return false;
   }
   const typeConflict = event.artistType && event.artistType !== 'unknown'
     && profile.artistType !== 'unknown' && event.artistType !== profile.artistType;
@@ -414,6 +444,7 @@ export function observeArtistIdentityCandidates(events: DiscoveredEvent[], now =
   for (const event of events) {
     if (event.provider !== 'ticketmaster-discovery' || !event.artistProviderId || !event.artist
       || eventArtistIdentityIsCompatible(event.artist, event)) continue;
+    if (!hasKpopClassification(event)) continue;
     statement.run(
       event.provider, event.artistProviderId, event.artist, event.artistType ?? 'unknown',
       event.name, event.countryCode ?? null, identityCandidatePriority(event), now, now,
@@ -440,11 +471,11 @@ export function getDueArtistIdentityCandidates(
 
 export function completeArtistIdentityCandidate(
   candidate: Pick<ArtistIdentityCandidate, 'provider' | 'providerArtistId' | 'attempts'>,
-  outcome: 'resolved' | 'no_match' | 'error',
+  outcome: 'resolved' | 'needs_review' | 'no_match' | 'error',
   error?: string,
   now = Date.now(),
 ): void {
-  const nextCheckAt = outcome === 'resolved'
+  const nextCheckAt = outcome === 'resolved' || outcome === 'needs_review'
     ? now + 180 * 86_400_000
     : outcome === 'no_match'
       ? now + 30 * 86_400_000
@@ -454,7 +485,9 @@ export function completeArtistIdentityCandidate(
       next_check_at = ?, last_error = ?, last_checked_at = ?
     WHERE provider = ? AND provider_artist_id = ?
   `).run(
-    outcome === 'resolved' ? 'resolved' : outcome === 'no_match' ? 'no_match' : 'retry',
+    outcome === 'resolved' ? 'resolved'
+      : outcome === 'needs_review' ? 'needs_review'
+        : outcome === 'no_match' ? 'no_match' : 'retry',
     nextCheckAt, error?.slice(0, 240) ?? null, now,
     candidate.provider, candidate.providerArtistId,
   );
@@ -515,16 +548,7 @@ export function retainKnownKpopEvents(events: DiscoveredEvent[]): DiscoveredEven
         }] : [],
       }, candidate, getCatalogArtistIdentityProfile(candidate)?.artistType));
     if (artist) return [{ ...event, artist }];
-    if (!rawArtist || !hasKpopClassification(event)
-      || !matchesPredictHqArtistQuery({
-        title: event.name,
-        entities: [{
-          name: rawArtist,
-          type: event.artistType === 'group' ? 'organization' : 'person',
-        }],
-      }, rawArtist, event.artistType)) return [];
-    const observed = observeDiscoveredEventArtist(event);
-    return observed ? [{ ...event, artist: observed }] : [];
+    return [];
   });
 }
 

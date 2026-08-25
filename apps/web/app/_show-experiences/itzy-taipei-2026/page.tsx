@@ -10,7 +10,6 @@ import {
   useTransform,
 } from 'motion/react';
 import { useRef, useState } from 'react';
-import { toggleEditorialSavedShow, useEditorialSavedShows } from '@/lib/client/editorial-saves';
 import { experienceAssets, experienceSources } from './assets';
 import styles from './page.module.css';
 
@@ -38,14 +37,42 @@ const tourStops = [
 
 const springTransition = { type: 'spring', stiffness: 150, damping: 24, mass: 0.8 } as const;
 
-function MagneticSaveButton() {
-  const saved = useEditorialSavedShows().has('itzy-taipei-2026');
+function daysUntilTaipeiShow(now = new Date()): number {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(now);
+  const read = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value ?? '';
+  const today = Date.parse(`${read('year')}-${read('month')}-${read('day')}T00:00:00+08:00`);
+  const showDay = Date.parse('2026-09-05T00:00:00+08:00');
+  return Math.max(0, Math.round((showDay - today) / 86_400_000));
+}
+
+function MagneticSaveButton({ eventId, initialSaved }: { eventId?: string; initialSaved: boolean }) {
+  const [saved, setSaved] = useState(initialSaved);
+  const [pending, setPending] = useState(false);
+  if (!eventId) return null;
+
+  async function toggle() {
+    if (pending) return;
+    setPending(true);
+    try {
+      const response = await fetch('/api/v1/plans', {
+        method: saved ? 'DELETE' : 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ eventId }),
+      });
+      if (response.ok) setSaved(!saved);
+    } finally {
+      setPending(false);
+    }
+  }
 
   return (
     <motion.button
       type="button"
       className={`${styles.saveButton} ${saved ? styles.saved : ''}`}
-      onClick={() => toggleEditorialSavedShow('itzy-taipei-2026')}
+      onClick={() => void toggle()}
+      disabled={pending}
       whileTap={{ scale: 0.96 }}
       aria-pressed={saved}
     >
@@ -245,7 +272,13 @@ function ShareStudio() {
   );
 }
 
-export default function ExperienceLabPage() {
+export default function ExperienceLabPage({
+  canonicalEventId,
+  initialSaved = false,
+}: {
+  canonicalEventId?: string;
+  initialSaved?: boolean;
+}) {
   const reducedMotion = Boolean(useReducedMotion());
   const heroRef = useRef<HTMLElement>(null);
   const { scrollYProgress } = useScroll({
@@ -256,6 +289,7 @@ export default function ExperienceLabPage() {
   const artworkScale = useTransform(scrollYProgress, [0, 1], [1, 0.84]);
   const titleX = useTransform(scrollYProgress, [0, 1], ['0%', '-9%']);
   const heroOpacity = useTransform(scrollYProgress, [0, 0.86, 1], [1, 1, 0]);
+  const daysToGo = daysUntilTaipeiShow();
 
   return (
     <MotionConfig reducedMotion="user" transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}>
@@ -276,9 +310,6 @@ export default function ExperienceLabPage() {
           <motion.div
             className={styles.heroArtwork}
             style={{ y: artworkY, scale: artworkScale }}
-            initial={{ clipPath: 'inset(50% 50% 50% 50%)' }}
-            animate={{ clipPath: 'inset(0% 0% 0% 0%)' }}
-            transition={{ duration: 1.25, delay: 0.18, ease: [0.76, 0, 0.24, 1] }}
           >
             <div
               className={styles.heroImage}
@@ -303,12 +334,12 @@ export default function ExperienceLabPage() {
 
           <motion.div className={styles.countdown} initial={{ opacity: 0, x: 25 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.95 }}>
             <small>NEXT SHOW</small>
-            <strong>13</strong>
+            <strong>{daysToGo}</strong>
             <span>DAYS<br />TO GO</span>
           </motion.div>
 
           <motion.div className={styles.heroAction} initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 1.05 }}>
-            <MagneticSaveButton />
+            <MagneticSaveButton eventId={canonicalEventId} initialSaved={initialSaved} />
             <a href="#share">制作我的场次封面 <span>↘</span></a>
           </motion.div>
 

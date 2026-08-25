@@ -1,6 +1,6 @@
 export const ambiguousArtistNames = new Set([
-  'alice', 'as one', 'chen', 'dawn', 'drop', 'haee', 'henry', 'i', 'jay',
-  'jia', 'kai', 'key', 'moon', 'rain', 'saturday', 'sun', 'sunny', 'toy',
+  'alice', 'as one', 'belle', 'chen', 'dawn', 'drop', 'fia', 'haee', 'henry', 'i', 'jay',
+  'jia', 'kai', 'key', 'moon', 'rain', 'saturday', 'shannon', 'sun', 'sunny', 'toy',
   'us', 'v',
 ]);
 

@@ -14,6 +14,9 @@ export function verifiedEventHref(event: LinkableEvent): string | undefined {
 }
 
 export function primaryEventHref(event: LinkableEvent): { href: string; external: boolean } {
+  if (event.id || event.canonicalId) {
+    return { href: eventDetailHref(event), external: false };
+  }
   const verified = verifiedEventHref(event);
   return verified
     ? { href: verified, external: true }

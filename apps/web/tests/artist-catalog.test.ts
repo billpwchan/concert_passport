@@ -126,6 +126,7 @@ test('does not infer ambiguous stage names from unrelated event prose', async ()
   const lucy = recordArtistEvidence({
     canonicalName: 'LUCY',
     artistType: 'group',
+    tags: ['k-pop'],
     sourceId: 'musicbrainz',
     externalId: 'test-LUCY',
     confidenceScore: 90,
@@ -186,6 +187,7 @@ test('does not infer ambiguous stage names from unrelated event prose', async ()
     artist: 'Future Band',
     artistType: 'group',
     artistProviderId: 'ticketmaster-future-band',
+    classificationTags: ['K-Pop'],
   }, {
     ...lucyEvent,
     providerEventId: 'bini-singapore',
@@ -217,4 +219,63 @@ test('does not infer ambiguous stage names from unrelated event prose', async ()
     artistType: undefined,
     artistProviderId: undefined,
   }]).length, 0);
+
+  recordArtistEvidence({
+    canonicalName: 'Belle', artistType: 'person', countryCode: 'KR',
+    tags: ['k-pop'], sourceId: 'wikidata', externalId: 'Q-belle-test',
+    confidenceScore: 92, priorityScore: 70, verified: true,
+  });
+  assert.equal(retainKnownKpopEvents([{
+    ...lucyEvent,
+    providerEventId: 'belle-and-sebastian-au',
+    name: "Belle and Sebastian - If You're Feeling Sinister 30th Anniversary Tour",
+    artist: 'Belle and Sebastian',
+    artistType: 'group',
+    artistProviderId: 'ticketmaster-belle-and-sebastian',
+    countryCode: 'AU',
+  }]).length, 0);
+
+  const fia = recordArtistEvidence({
+    canonicalName: 'FiA', artistType: 'person', countryCode: 'KR', tags: [],
+    sourceId: 'musicbrainz', externalId: 'mbid-fia-test', confidenceScore: 92,
+    priorityScore: 70, verified: true,
+  })!;
+  bindArtistProviderIdentity({
+    provider: 'ticketmaster-discovery', providerArtistId: 'ticketmaster-fia',
+    artistId: fia.id, artistType: 'person', confidenceScore: 92,
+  });
+  assert.equal(retainKnownKpopEvents([{
+    ...lucyEvent,
+    providerEventId: 'fia-love-me-nz',
+    name: 'FIA - The Love Me Tour',
+    artist: 'FIA',
+    artistType: 'person',
+    artistProviderId: 'ticketmaster-fia',
+    countryCode: 'NZ',
+  }]).length, 0);
+
+  recordArtistEvidence({
+    canonicalName: 'Same Name Unit', artistType: 'group', countryCode: 'KR',
+    tags: ['k-pop'], sourceId: 'musicbrainz', externalId: 'mbid-same-name-unit',
+    confidenceScore: 96, priorityScore: 70, verified: true,
+  });
+  assert.equal(retainKnownKpopEvents([{
+    ...lucyEvent,
+    providerEventId: 'unreviewed-same-name-attraction',
+    name: 'SAME NAME UNIT WORLD TOUR',
+    artist: 'Same Name Unit',
+    artistType: 'group',
+    artistProviderId: 'ticketmaster-unreviewed-same-name-unit',
+    classificationTags: ['K-Pop'],
+  }]).length, 0);
+
+  assert.equal(observeArtistIdentityCandidates([{
+    ...lucyEvent,
+    providerEventId: 'nfl-kickoff',
+    name: 'NFL Kickoff Festival',
+    artist: 'NFL',
+    artistType: 'group',
+    artistProviderId: 'ticketmaster-nfl',
+    classificationTags: ['Music'],
+  }]), 0);
 });

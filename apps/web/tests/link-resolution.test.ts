@@ -104,6 +104,28 @@ test('publishes a unique exact match and quarantines a conflicting date', () => 
   });
   assert.equal(conflict.state, 'quarantined');
   assert.ok(conflict.conflicts.includes('date'));
+
+  const unavailableCatalogPage = scoreCandidate(event, candidate, {
+    requestedUrl: candidate.url,
+    canonicalUrl: candidate.url,
+    httpStatus: 403,
+    fetched: false,
+    failureCode: 'http_403',
+    data: {},
+  });
+  assert.equal(unavailableCatalogPage.state, 'quarantined');
+
+  const providerAssertion = scoreCandidate(event, {
+    ...candidate,
+    discoveredBy: 'ticketmaster',
+  }, {
+    requestedUrl: candidate.url,
+    canonicalUrl: candidate.url,
+    fetched: false,
+    data: {},
+  });
+  assert.equal(providerAssertion.state, 'verified');
+  assert.ok(providerAssertion.reasons.includes('provider_asserted'));
 });
 
 test('normalizes localized country names without weakening date identity', () => {
@@ -165,6 +187,14 @@ test('persists verified evidence, selects the link and versions authoritative co
   assert.equal(row.startsAt, '2026-09-11T11:00:00.000Z');
   assert.equal((getDb().prepare('SELECT COUNT(*) AS count FROM event_link_evidence').get() as { count: number }).count, 1);
   assert.equal((getDb().prepare("SELECT COUNT(*) AS count FROM event_versions WHERE change_type = 'authority_reconciled'").get() as { count: number }).count, 1);
+
+  recordLinkEvidence(stored.id, { ...scored, state: 'quarantined' });
+  const revoked = getDb().prepare(`
+    SELECT best_link_url AS url, best_link_verified_at AS verifiedAt
+    FROM canonical_events WHERE id = ?
+  `).get(stored.id) as { url: string | null; verifiedAt: number | null };
+  assert.equal(revoked.url, null);
+  assert.equal(revoked.verifiedAt, null);
 });
 
 test('interprets timezone-less official page times in the venue timezone', async () => {

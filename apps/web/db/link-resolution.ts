@@ -15,6 +15,10 @@ export function getEventsForLinkResolution(limit = 36, now = new Date()): Resolu
     FROM canonical_events
     WHERE datetime(starts_at) >= datetime(?)
       AND lifecycle_status NOT IN ('cancelled', 'deleted')
+      AND NOT EXISTS (
+        SELECT 1 FROM event_publication_quarantine q
+        WHERE q.event_id = canonical_events.id AND q.released_at IS NULL
+      )
       AND (
         best_link_url IS NULL
         OR best_link_verified_at IS NULL
@@ -33,6 +37,40 @@ export function getEventsForLinkResolution(limit = 36, now = new Date()): Resolu
     ORDER BY CASE WHEN best_link_url IS NULL THEN 0 ELSE 1 END, datetime(starts_at) ASC
     LIMIT ?
   `).all(now.toISOString(), now.getTime() - 12 * 60 * 60_000, now.getTime(), limit) as unknown as ResolutionEventRow[];
+}
+
+function recomputeCanonicalBestLink(eventId: string): void {
+  const db = getDb();
+  const best = db.prepare(`
+    SELECT canonical_url AS url, link_role AS role, source_id AS source,
+      match_score AS score, last_verified_at AS verifiedAt
+    FROM event_link_evidence
+    WHERE event_id = ? AND validation_state = 'verified'
+    ORDER BY match_score DESC,
+      CASE link_role WHEN 'ticket' THEN 0 WHEN 'event' THEN 1 ELSE 2 END,
+      last_verified_at DESC
+    LIMIT 1
+  `).get(eventId) as {
+    url: string;
+    role: string;
+    source: string;
+    score: number;
+    verifiedAt: number;
+  } | undefined;
+  db.prepare(`
+    UPDATE canonical_events SET
+      best_link_url = ?, best_link_role = ?, best_link_source = ?,
+      best_link_score = ?, best_link_verified_at = ?, updated_at = ?
+    WHERE id = ?
+  `).run(
+    best?.url ?? null,
+    best?.role ?? null,
+    best?.source ?? null,
+    best?.score ?? null,
+    best?.verifiedAt ?? null,
+    Date.now(),
+    eventId,
+  );
 }
 
 export function recordLinkEvidence(eventId: string, candidate: ScoredCandidate): void {
@@ -89,6 +127,7 @@ export function recordLinkEvidence(eventId: string, candidate: ScoredCandidate):
     candidate.state === 'verified' ? now + 12 * 60 * 60_000 : now + retryDelay,
     now, now, candidate.state === 'verified' ? now : null, now,
   );
+  recomputeCanonicalBestLink(eventId);
 }
 
 function normalizedCountry(value: string | undefined): string | undefined {
