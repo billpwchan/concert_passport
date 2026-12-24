@@ -28,7 +28,7 @@ GitHub 社交预览可直接上传本轮制作的 **[1280×640 PNG](assets/socia
 >
 > 当前是 early access，覆盖不完整，通知与付费功能还没上线。代码采用 MIT，第三方媒体条件单独列出。
 
-公开后附[仓库](https://github.com/billpwchan/concert_passport)和[在线体验](https://concert-passport.52-198-144-26.sslip.io)，搭配一张真实截图与一段实际操作录屏。现有 `product-tour.gif` 是截图轮播，不写成操作录像。
+公开后附[仓库](https://github.com/billpwchan/concert_passport)和[在线体验](https://concert.billpwchan.art)，搭配一张真实截图与一段实际操作录屏。现有 `product-tour.gif` 是截图轮播，不写成操作录像。
 
 ### English developer introduction
 

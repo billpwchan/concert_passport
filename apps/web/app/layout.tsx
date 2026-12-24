@@ -14,7 +14,7 @@ import './stage.css';
 export const metadata: Metadata = {
   icons: { icon: '/favicon.svg' },
   metadataBase: new URL(
-    process.env.CONCERT_PASSPORT_SITE_URL ?? 'https://concert-passport.52-198-144-26.sslip.io',
+    process.env.CONCERT_PASSPORT_SITE_URL ?? 'https://concert.billpwchan.art',
   ),
   title: 'Concert Passport — Find the show. Keep the night.',
   description:

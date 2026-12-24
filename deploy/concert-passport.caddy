@@ -1,19 +1,27 @@
-concert-passport.52-198-144-26.sslip.io {
-    encode zstd gzip
+# Concert Passport owns only this site block. This reviewed copy preserves the
+# production route and security policy while adding a gateway-owned liveness
+# endpoint for transactional shared-ingress verification.
+# The sslip.io name stays: anonymous collections are tied to a cookie on that host.
+concert.billpwchan.art, concert-passport.52-198-144-26.sslip.io {
+	handle /healthz {
+		respond "ok" 200
+	}
 
-    request_body {
-        max_size 1MB
-    }
+	encode zstd gzip
 
-    header {
-        -Server
-        Strict-Transport-Security "max-age=31536000; includeSubDomains"
-        X-Content-Type-Options "nosniff"
-        X-Frame-Options "DENY"
-        Referrer-Policy "strict-origin-when-cross-origin"
-        Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
-        Content-Security-Policy "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tiles.openfreemap.org; connect-src 'self' https://tiles.openfreemap.org; font-src 'self' data:; worker-src 'self' blob:; child-src blob:; upgrade-insecure-requests"
-    }
+	request_body {
+		max_size 1MB
+	}
 
-    reverse_proxy concert-passport-app:3000
+	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		Content-Security-Policy "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tiles.openfreemap.org; connect-src 'self' https://tiles.openfreemap.org; font-src 'self' data:; worker-src 'self' blob:; child-src blob:; upgrade-insecure-requests"
+	}
+
+	reverse_proxy concert-passport-app:3000
 }

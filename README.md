@@ -7,7 +7,7 @@
 **面向亚太 K-pop 观众的演出发现与私人现场档案。**<br />
 从下一场演出，到值得留住的一晚。
 
-[在线体验](https://concert-passport.52-198-144-26.sslip.io) · [本地体验](#本地体验) · [技术设计](#值得研究的技术设计) · [参与贡献](CONTRIBUTING.md) · [English](README.en.md)
+[在线体验](https://concert.billpwchan.art) · [本地体验](#本地体验) · [技术设计](#值得研究的技术设计) · [参与贡献](CONTRIBUTING.md) · [English](README.en.md)
 
 [![CI](https://github.com/billpwchan/concert_passport/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/billpwchan/concert_passport/actions/workflows/ci.yml)
 [![MIT License](https://img.shields.io/badge/license-MIT-d5ff70?labelColor=17271e)](LICENSE)
@@ -222,6 +222,6 @@ swift test
 觉得值得研究，欢迎 **Star**；想跟进更新，可 **Watch → Releases**。<br />
 如果你认识也在跨城追现场的人，把演出护照分享给他们。
 
-[在线体验](https://concert-passport.52-198-144-26.sslip.io) · [提交反馈](https://github.com/billpwchan/concert_passport/issues/new/choose) · [开始贡献](CONTRIBUTING.md)
+[在线体验](https://concert.billpwchan.art) · [提交反馈](https://github.com/billpwchan/concert_passport/issues/new/choose) · [开始贡献](CONTRIBUTING.md)
 
 </div>

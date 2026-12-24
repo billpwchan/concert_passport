@@ -58,7 +58,10 @@ graceful reload; it does not restart or rewrite the existing JChart or Flightlog
 services.
 
 Production URL:
-`https://concert-passport.52-198-144-26.sslip.io`
+`https://concert.billpwchan.art`
+
+The earlier `https://concert-passport.52-198-144-26.sslip.io` serves the same app and must not redirect: an anonymous
+visitor's collection is tied to a cookie on that host.
 
 ## Portable installation
 

@@ -8,7 +8,7 @@
 
 Source-aware concert discovery and a private live-music journal for APAC K-pop fans.
 
-[Live app](https://concert-passport.52-198-144-26.sslip.io) · [中文](README.md) · [Run locally](#run-locally) · [Contribute](CONTRIBUTING.md)
+[Live app](https://concert.billpwchan.art) · [中文](README.md) · [Run locally](#run-locally) · [Contribute](CONTRIBUTING.md)
 
 [![CI](https://github.com/billpwchan/concert_passport/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/billpwchan/concert_passport/actions/workflows/ci.yml)
 [![MIT](https://img.shields.io/badge/license-MIT-d5ff70?labelColor=17271e)](LICENSE)
