@@ -9,11 +9,13 @@ import { collectionSources, discoverPageLinks, permittedPage } from '../lib/coll
 import { classifySourceFailure, sourceRetryDelay } from '../lib/collection/policy.ts';
 import { parseEventPage } from '../lib/sources/link-resolution/page-inspector.ts';
 process.env.CONCERT_PASSPORT_DB_PATH=join(tmpdir(),`cp-collection-${crypto.randomUUID()}.sqlite`);
+// Fixtures stay in the future, so the upcoming-event queries keep returning them whatever today's date is.
+const year=new Date().getUTCFullYear()+1;
 const source=collectionSources.find(item=>item.id==='official:livenation-tw')!;
 const page='https://www.livenation.com.tw/event/123';
-const node={ '@type':'MusicEvent',url:page,name:'IVE World Tour',performer:{'@type':'MusicGroup',name:'IVE'},startDate:'2027-02-10T18:00:00+08:00',
+const node={ '@type':'MusicEvent',url:page,name:'IVE World Tour',performer:{'@type':'MusicGroup',name:'IVE'},startDate:`${year}-02-10T18:00:00+08:00`,
  location:{'@type':'Place',name:'Taipei Arena',address:{addressCountry:'TW',addressLocality:'Taipei'}},image:'https://media.example.com/ive-tour.jpg',
- offers:{url:'https://tixcraft.com/activity/detail/ive',price:'2800',priceCurrency:'TWD',validFrom:'2026-12-01T10:00:00+08:00'}};
+ offers:{url:'https://tixcraft.com/activity/detail/ive',price:'2800',priceCurrency:'TWD',validFrom:`${year-1}-12-01T10:00:00+08:00`}};
 const html=(value:unknown)=>`<script type="application/ld+json">${JSON.stringify(value)}</script>`;
 
 test('frontier is restricted to configured public hosts and event paths',()=>{
@@ -37,17 +39,17 @@ test('stream bounds apply without Content-Length and disallowed redirects never 
  try{await assert.rejects(fetchOfficialPage(source,page),/untrusted_redirect/);assert.equal(visited.length,2);}finally{globalThis.fetch=original;}
 });
 test('structured extraction retains each performance, precise dates, poster scope and offer evidence',()=>{
- const second={...node,url:page+'/2',startDate:'2027-02-11',image:'https://media.example.com/logo.png'};
+ const second={...node,url:page+'/2',startDate:`${year}-02-11`,image:'https://media.example.com/logo.png'};
  const result=extractOfficialEvents(html({'@type':'ItemList',itemListElement:[{item:node},{item:second}]}),page,source);
  assert.equal(result.events.length,2);assert.equal(result.events[1].precision,'date');
- assert.equal(result.events[1].event.startsAt,'2027-02-11');assert.equal(result.events[1].event.imageUrl,undefined);
+ assert.equal(result.events[1].event.startsAt,`${year}-02-11`);assert.equal(result.events[1].event.imageUrl,undefined);
  assert.equal(result.events[0].currency,'TWD');assert.equal(result.events[0].price,'2800');
  assert.equal(extractOfficialEvents(html({...node,location:{...node.location,address:{addressCountry:'JP'}}}),page,source).rejected.length,1);
- const corrected=extractOfficialEvents(html({...node,startDate:'2027-02-10T19:00:00+08:00'}),page,source);
+ const corrected=extractOfficialEvents(html({...node,startDate:`${year}-02-10T19:00:00+08:00`}),page,source);
  assert.equal(corrected.events[0].event.providerEventId,result.events[0].event.providerEventId);
 });
 test('link inspection never assigns another event or generic page art from a multi-event page',()=>{
- const mixed=html([node,{...node,name:'TWICE Tour',performer:{name:'TWICE'},startDate:'2027-02-12T18:00:00+08:00',image:'https://media.example.com/twice.jpg'}]);
+ const mixed=html([node,{...node,name:'TWICE Tour',performer:{name:'TWICE'},startDate:`${year}-02-12T18:00:00+08:00`,image:'https://media.example.com/twice.jpg'}]);
  const expected={id:'ive',artist:'IVE',name:'IVE Tour',startsAt:node.startDate,timezone:'Asia/Taipei'};
  assert.equal(parseEventPage(mixed,page,expected).data.imageUrl,node.image);
  assert.equal(parseEventPage(mixed,page,{...expected,artist:'BTS'}).data.imageUrl,undefined);
@@ -90,7 +92,7 @@ test('official collection publishes verified identity, queues unresolved perform
 
 test('conflicting venues and unproven artist photos cannot become one trusted event image',async()=>{
  const{upsertDiscoveredEvents,getCanonicalEvent}=await import('../db/events.ts');const{getDb}=await import('../db/index.ts');
- const common={artist:'TWICE',name:'TWICE Tour',startsAt:'2027-03-01T11:00:00Z',timezone:'Asia/Singapore',city:'Singapore',countryCode:'SG',confidence:'official' as const};
+ const common={artist:'TWICE',name:'TWICE Tour',startsAt:`${year}-03-01T11:00:00Z`,timezone:'Asia/Singapore',city:'Singapore',countryCode:'SG',confidence:'official' as const};
  const first=upsertDiscoveredEvents([{...common,venue:'Venue A',provider:'predicthq',providerEventId:'venue-a',officialUrl:'/events/a',imageUrl:'https://media.example.com/unproven.jpg'}])[0];
  const second=upsertDiscoveredEvents([{...common,venue:'Venue B',provider:source.id,providerEventId:'venue-b',officialUrl:'https://www.livenation.com.tw/event/b'}])[0];
  assert.notEqual(first.canonicalId,second.canonicalId);assert.equal(getCanonicalEvent(first.canonicalId!)?.imageUrl,null);

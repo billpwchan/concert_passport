@@ -127,12 +127,12 @@ function reconcileUpcomingCrossProviderEvents(
       image_source_url AS imageSourceUrl, image_fallback AS imageFallback
     FROM canonical_events
     WHERE artist IS NOT NULL AND country_code IS NOT NULL
-      AND datetime(starts_at) >= datetime('now')
+      AND datetime(starts_at) >= datetime(?)
       AND lifecycle_status NOT IN ('cancelled', 'deleted')
     ORDER BY data_authority_score DESC, COALESCE(best_link_score, -1) DESC,
       CASE WHEN provider = 'ticketmaster-discovery' THEN 0 ELSE 1 END,
       first_seen_at ASC
-  `).all() as unknown as ExistingEventSnapshot[];
+  `).all(new Date(now).toISOString()) as unknown as ExistingEventSnapshot[];
   const groups = new Map<string, ExistingEventSnapshot[]>();
   for (const row of rows) {
     const key = `${normalizedMergeField(row.artist)}|${row.countryCode}|${row.startsAt.slice(0, 10)}`;
@@ -759,7 +759,7 @@ export function getUpcomingArtistsMissingMedia(limit = 12): string[] {
     SELECT e.artist
     FROM canonical_events e
     LEFT JOIN published_artist_media m ON m.normalized_name = lower(trim(e.artist))
-    WHERE datetime(e.starts_at) >= datetime('now')
+    WHERE datetime(e.starts_at) >= datetime(?)
       AND e.lifecycle_status NOT IN ('cancelled', 'deleted')
       AND NOT EXISTS (
         SELECT 1 FROM event_publication_quarantine q
@@ -770,7 +770,7 @@ export function getUpcomingArtistsMissingMedia(limit = 12): string[] {
     GROUP BY lower(trim(e.artist))
     ORDER BY MIN(datetime(e.starts_at)) ASC
     LIMIT ?
-  `).all(limit) as Array<{ artist: string }>;
+  `).all(new Date().toISOString(), limit) as Array<{ artist: string }>;
   return rows.map((row) => row.artist);
 }
 
@@ -779,7 +779,7 @@ export function getUpcomingArtistsForMediaRefresh(limit = 16): string[] {
     SELECT e.artist
     FROM canonical_events e
     LEFT JOIN published_artist_media m ON m.normalized_name = lower(trim(e.artist))
-    WHERE datetime(e.starts_at) >= datetime('now')
+    WHERE datetime(e.starts_at) >= datetime(?)
       AND e.lifecycle_status NOT IN ('cancelled', 'deleted')
       AND NOT EXISTS (
         SELECT 1 FROM event_publication_quarantine q
@@ -791,7 +791,7 @@ export function getUpcomingArtistsForMediaRefresh(limit = 16): string[] {
       COALESCE(m.last_checked_at, 0) ASC,
       MIN(datetime(e.starts_at)) ASC
     LIMIT ?
-  `).all(limit) as Array<{ artist: string }>;
+  `).all(new Date().toISOString(), limit) as Array<{ artist: string }>;
   return rows.map((row) => row.artist);
 }
 
