@@ -1,6 +1,6 @@
 import type { CollectionSource } from './manifest.ts';
 import { permittedPage } from './manifest.ts';
-const AGENT='ConcertPassportCollector/1.0 (+https://concert-passport.52-198-144-26.sslip.io/sources)';
+const AGENT='ConcertPassportCollector/1.0 (+https://concert.billpwchan.art/sources)';
 export function retryAfterDelay(value: string | null, now = Date.now()): number | undefined {
   if (!value?.trim()) return;
   const delay = /^\d+$/.test(value.trim()) ? Number(value) * 1000 : Date.parse(value) - now;

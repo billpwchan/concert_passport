@@ -33,7 +33,7 @@ export const liveNationAdapter: EventSourceAdapter = {
     const response = await fetch(url, {
       headers: {
         accept: 'text/html,application/xhtml+xml',
-        'user-agent': 'ConcertPassportTourDiscovery/1.0 (+https://concert-passport.52-198-144-26.sslip.io/sources)',
+        'user-agent': 'ConcertPassportTourDiscovery/1.0 (+https://concert.billpwchan.art/sources)',
       },
       cache: 'no-store',
       signal: AbortSignal.timeout(12_000),

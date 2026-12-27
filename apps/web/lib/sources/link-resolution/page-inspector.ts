@@ -150,7 +150,7 @@ async function fetchTrustedHtml(initialUrl: string): Promise<{
     const response = await fetch(current, {
       headers: {
         accept: 'text/html,application/xhtml+xml',
-        'user-agent': 'ConcertPassportLinkResolver/1.0 (+https://concert-passport.52-198-144-26.sslip.io/sources)',
+        'user-agent': 'ConcertPassportLinkResolver/1.0 (+https://concert.billpwchan.art/sources)',
       },
       redirect: 'manual',
       cache: 'no-store',

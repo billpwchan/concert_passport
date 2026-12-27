@@ -64,7 +64,7 @@ export async function fetchWikidataKpopPage(offset: number): Promise<{
     `https://query.wikidata.org/sparql?${params}`,
     {
       accept: 'application/sparql-results+json',
-      'user-agent': 'ConcertPassport/0.2 (https://concert-passport.52-198-144-26.sslip.io)',
+      'user-agent': 'ConcertPassport/0.2 (https://concert.billpwchan.art)',
     },
     25_000,
   );

@@ -5,7 +5,7 @@ import { getArtistMedia, upsertArtistMedia, type ArtistMediaRecord } from '../..
 import { canonicalCoreArtistName } from '../../domain/core-artists.ts';
 
 const REFRESH_AFTER_MS = 7 * 86_400_000;
-const USER_AGENT = 'ConcertPassport/0.3 (licensed artist media metadata; https://concert-passport.52-198-144-26.sslip.io/sources)';
+const USER_AGENT = 'ConcertPassport/0.3 (licensed artist media metadata; https://concert.billpwchan.art/sources)';
 
 type WikidataSearchResult = {
   id?: string;

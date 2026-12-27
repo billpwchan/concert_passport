@@ -46,7 +46,7 @@ export async function fetchExactKoreanArtistEvidence(
     `https://musicbrainz.org/ws/2/artist/?${params}`,
     {
       accept: 'application/json',
-      'user-agent': 'ConcertPassport/0.2 (https://concert-passport.52-198-144-26.sslip.io)',
+      'user-agent': 'ConcertPassport/0.2 (https://concert.billpwchan.art)',
     },
     15_000,
   );
@@ -101,7 +101,7 @@ export async function fetchMusicBrainzKpopPage(offset: number): Promise<{
     `https://musicbrainz.org/ws/2/artist/?${params}`,
     {
       accept: 'application/json',
-      'user-agent': 'ConcertPassport/0.2 (https://concert-passport.52-198-144-26.sslip.io)',
+      'user-agent': 'ConcertPassport/0.2 (https://concert.billpwchan.art)',
     },
     15_000,
   );
